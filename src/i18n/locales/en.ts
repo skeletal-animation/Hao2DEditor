@@ -34,7 +34,7 @@ export const en: Record<string, string> = {
   '当前选中对象': 'Current selection',
 
   // ── 编辑状态 / 工具标签 ────────────────────────────────────────────────
-  '准备': 'Pose',
+  '准备': 'Setup',
   '动画': 'Animate',
   '移动': 'Move',
   '旋转': 'Rotate',
