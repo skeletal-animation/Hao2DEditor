@@ -13,7 +13,7 @@ import { useTimelineStore } from '@editor/store/timelineStore'
 import { useThrottledPlayheadTime } from '@editor/store/playheadStore'
 import { getActiveScene } from '@editor/activeScene'
 import { useRevealStore } from '@editor/store/revealStore'
-import { keyBoneChannel, keySlotDisplay, keySlotVisible } from '@editor/commands/animationCommands'
+import { keyBoneChannel, keySlotDisplay } from '@editor/commands/animationCommands'
 import {
   applyRename,
   checkRename,
@@ -1293,7 +1293,12 @@ export default function InspectorPanel({ onStatus = () => undefined }: Inspector
                 animating
                   ? update(t('关键帧：切换可见性'), (draft) => {
                       const animation = draft.animations.find((item) => item.name === currentAnimation)
-                      if (animation) keySlotVisible(animation, slot.name, time, value)
+                      if (!animation) return
+                      // 可见性就是「显示哪一项」：显示时用 setup 附件（setup 本来为空就取第一个附件）
+                      const attachments = skinSlot?.attachments ?? []
+                      const target = value ? slot.attachment || attachments[0]?.name || '' : ''
+                      const index = target ? attachments.findIndex((item) => item.name === target) : -1
+                      keySlotDisplay(animation, slot.name, time, target ? index : -1, target)
                     })
                   : update(t('修改插槽可见性'), (draft) => {
                       const target = draft.slots.find((s) => s.name === slot.name)

@@ -53,7 +53,6 @@ describe('工程文件 v3：骨架嵌套', () => {
         color: [],
         displayIndex: [],
         displayAttachment: [],
-        visible: [],
         subArmature: [emptySubArmatureKeyframe(0.5, 'slash', 0, 0.1, 2)]
       }
     ]

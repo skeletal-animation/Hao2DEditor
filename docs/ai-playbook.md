@@ -41,6 +41,7 @@
 ## 常见坑
 
 - 所有文件类命令都不弹对话框：目录 / 路径必须在参数里给全（绝对路径）
+- **隐藏 / 切换插槽显示的内容用 display**：显示某附件 → `setSlotProps {slot, attachment:"附件名"}`（或 `addDisplay`），不显示 → `setSlotProps {slot, attachment:""}`。`visible` 是编辑器视口行首的「眼睛」，**不参与导出**，拿它做 setup 隐藏等于没隐藏（游戏里照样显示）
 - 撤销栈只有 80 条：大改动分批走 batch，不要拆成单发刷屏
 - 「场景未就绪」= 视口还没画完第一帧，稍后重试（`autoWeightMesh`、`autoMeshFromImage`、
   `getDisplayWorldBounds` 这类依赖像素的命令都会这样）

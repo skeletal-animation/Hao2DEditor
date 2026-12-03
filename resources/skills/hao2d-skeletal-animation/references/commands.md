@@ -9,7 +9,7 @@
 
 参数写法：`名字`*(类型) 表示必填；`名字`?(类型=默认值) 表示可选；`'a'|'b'` 表示取值枚举。
 
-共 139 条命令，分 11 组。
+共 138 条命令，分 11 组。
 
 ## 状态与查询（开工前、收工后）
 
@@ -32,7 +32,7 @@
 | `listImages` | — | 列出图片池里可用的图片（名字与像素尺寸）。addDisplay 要用这里的名字 | images: [{ name, path, width, height }] |
 | `listMasks` | — | 列出工程里所有遮罩附件（按皮肤 / 插槽）。要控制点明细用 getMask | { masks: [{ skin, slot, bone, attachment, pointCount, endSlot, inverse, convex, displayed }] } |
 | `listSkins` | — | 列出全部皮肤与各自槽数，标出当前皮肤 | active / skins: [{ name, slots, active }] |
-| `listSlots` | `name`?(string) 只看某一个（可选）<br>`withDisplays`?(boolean=true) 是否带上附件名清单，默认 true | 列出全部插槽，含宿主骨骼、绘制层序、setup pose 显示的附件、以及它的附件名清单 | slots: [{ name, bone, zOrder, attachment, visible, locked, blendMode, color, displays }] |
+| `listSlots` | `name`?(string) 只看某一个（可选）<br>`withDisplays`?(boolean=true) 是否带上附件名清单，默认 true | 列出全部插槽，含宿主骨骼、绘制层序、setup pose 显示的附件（attachment）、以及它的附件名清单（displays）。visible 是编辑器视口的眼睛开关，不参与导出；setup 里不显示某个插槽看 attachment 是否为空串 | slots: [{ name, bone, zOrder, attachment, visible, locked, blendMode, color, displays }] |
 
 ## 工程与素材
 
@@ -73,7 +73,7 @@
 | --- | --- | --- | --- |
 | `addConstraint` | `kind`*('ik'\|'transform'\|'path'\|'physics') 约束类型<br>`name`?(string) 约束名；不传则用类型名，重名自动加序号<br>`bones`?(array) 被驱动的骨链，父 → 子顺序（字符串数组）<br>`target`?(string) 目标骨骼名（IK 目标 / 变换来源骨 / 路径骨）<br>`nodePosition`?(object) IK 自动新建节点骨时的落点（世界坐标 {x,y}）<br>`nodeName`?(string) IK 自动新建节点骨的名字，默认「链尾_ik」 | 新建 IK / 变换 / 路径 / 物理约束。IK 的 bones 要给「父 → 子」连续的骨链（顺序反了会自动翻转），不传 target 会自动新建一根 IK 节点骨摆在链尾末端；物理约束只挂单根骨骼（弹簧 / 惯性仿真，用 setConstraint 调参数） | { name, kind, bones, target, nodeBone? } |
 | `addDisplay` | `slot`*(string) 插槽名<br>`image`*(string) 图片名（用 listImages 查）<br>`name`?(string) 附件名；不传则用图片名去扩展名，重名自动加序号<br>`position`?(object) 附件在骨骼局部空间的位置 {x,y}<br>`skin`?(string) 目标皮肤；不传则用当前皮肤 | 往插槽里加一个图片附件。尺寸自动从图片池取，不用自己算 | { slot, attachment } |
-| `addSlot` | `name`?(string) 插槽名；不传则为 slot<br>`bone`?(string) 宿主骨骼名；不传则用层级根骨骼<br>`zOrder`?(number) 绘制层序（越小越先画）；不传则排到最后<br>`color`?(string) 插槽颜色 #RRGGBBAA<br>`visible`?(boolean) 是否可见<br>`locked`?(boolean) 锁定 | 新建插槽（插槽是附件的载体，必须挂在骨骼上）。不传 bone 就挂到层级根骨骼下 | { name, bone } |
+| `addSlot` | `name`?(string) 插槽名；不传则为 slot<br>`bone`?(string) 宿主骨骼名；不传则用层级根骨骼<br>`zOrder`?(number) 绘制层序（越小越先画）；不传则排到最后<br>`color`?(string) 插槽颜色 #RRGGBBAA<br>`visible`?(boolean) 编辑器视口的临时显示开关（层级树行首眼睛）；**不参与导出**，控制 setup 显示哪个附件请用 attachment<br>`locked`?(boolean) 锁定 | 新建插槽（插槽是附件的载体，必须挂在骨骼上）。不传 bone 就挂到层级根骨骼下。显示哪个附件用 addDisplay / setSlotProps 的 attachment；visible 只是编辑器视口眼睛，不参与导出 | { name, bone } |
 | `deleteConstraint` | `constraint`*(string) 约束名 | 删除约束（不会删掉它引用的骨骼） | { constraint } |
 | `deleteDisplay` | `slot`*(string) 插槽名<br>`attachment`*(string) 附件名 | 删除附件（跨所有皮肤）；若 setup pose 正显示它，会一并清空显示引用 | { slot, attachment } |
 | `deleteSlot` | `slot`*(string) 插槽名 | 删除插槽（连带它的附件与相关动画轨道） | { slot } |
@@ -83,7 +83,7 @@
 | `setDisplayTransform` | `slot`*(string) 插槽名<br>`attachment`*(string) 附件名<br>`position`?(object) 位置 {x,y}（骨骼局部空间）<br>`rotation`?(number) 旋转（度）<br>`scale`?(object) 缩放 {x,y}<br>`size`?(object) Region 显示尺寸 {x,y}<br>`color`?(string) 附件颜色 #RRGGBBAA<br>`image`?(string) 换图（图片名） | 写入附件的位移 / 旋转 / 缩放 / 尺寸 / 颜色 / 换图（跨所有皮肤同步改） | { slot, attachment, changedFields: [...] } |
 | `setDrawOrder` | `order`*(array) 插槽名数组（绘制顺序：先画的在前） | 一次性重排全部插槽的绘制顺序。order 必须**包含所有插槽名**（只给一部分无法确定唯一顺序），第 0 个最先画（最底层） | { order } |
 | `setSlotHost` | `slot`*(string) 插槽名<br>`bone`*(string) 新的宿主骨骼名 | 把插槽挂到另一根骨骼下，并保持内容的全局位置 / 旋转 / 缩放不变 | { slot, bone } |
-| `setSlotProps` | `slot`*(string) 插槽名<br>`color`?(string) 插槽颜色 #RRGGBBAA（与附件颜色相乘）<br>`blendMode`?('Normal'\|'Additive'\|'Multiply'\|'Screen') 混合模式<br>`attachment`?(string) setup pose 显示的附件名；空串 = 不显示<br>`visible`?(boolean) 是否可见<br>`locked`?(boolean) 锁定 | 写入插槽的颜色 / 混合模式 / 可见性 / 锁定 / setup 显示项。换宿主骨骼请用 setSlotHost（那个会保持全局位姿） | { slot, changedFields: [...] } |
+| `setSlotProps` | `slot`*(string) 插槽名<br>`color`?(string) 插槽颜色 #RRGGBBAA（与附件颜色相乘）<br>`blendMode`?('Normal'\|'Additive'\|'Multiply'\|'Screen') 混合模式<br>`attachment`?(string) setup pose 显示的附件名；空串 = 不显示（这就是 setup 隐藏插槽的方式）<br>`visible`?(boolean) 编辑器视口里的临时显示开关（层级树行首眼睛）；不参与导出，不要用它做 setup 的显示 / 隐藏<br>`locked`?(boolean) 锁定 | 写入插槽的颜色 / 混合模式 / 锁定 / setup 显示项。**setup 里隐藏插槽或切换显示内容用 attachment（空串 = 不显示）**；visible 只是编辑器视口的眼睛开关，不参与导出。换宿主骨骼请用 setSlotHost（那个会保持全局位姿） | { slot, changedFields: [...] } |
 
 ## 网格与蒙皮
 
@@ -111,7 +111,7 @@
 | --- | --- | --- | --- |
 | `addAnimation` | `name`?(string) 动画名；不传则为 animation，重名自动加序号<br>`duration`?(number) 时长（秒），默认 1<br>`activate`?(boolean) 是否切为当前编辑动画，默认 true | 新建一条空动画，默认顺手切为当前编辑动画 | { name, duration } |
 | `clearAnimationKeys` | `animation`?(string) 动画名；不传则用当前编辑动画 | 清空整条动画的所有关键帧（保留动画本身与时长），用于「推倒重做」 | { animation } |
-| `clearTrack` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`kind`*('bone'\|'slot'\|'deform'\|'drawOrder') 轨道种类<br>`target`?(string) 骨骼名 / 插槽名；kind=drawOrder 时忽略<br>`attachment`?(string) kind=deform 时的附件名<br>`channel`*(string) 通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/visible/subArmature<br>`time`?(number) 只删这一帧（秒）；不传则清空整条轨道 | 清空一条轨道上全部关键帧；只给 time 时删那一帧 | { cleared, animation } |
+| `clearTrack` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`kind`*('bone'\|'slot'\|'deform'\|'drawOrder') 轨道种类<br>`target`?(string) 骨骼名 / 插槽名；kind=drawOrder 时忽略<br>`attachment`?(string) kind=deform 时的附件名<br>`channel`*(string) 通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/subArmature<br>`time`?(number) 只删这一帧（秒）；不传则清空整条轨道 | 清空一条轨道上全部关键帧；只给 time 时删那一帧 | { cleared, animation } |
 | `copyKeyframes` | — | 把时间轴上当前选中的关键帧复制进剪贴板（不改文档）。粘贴用 pasteKeyframes；轨道上有哪些关键帧用 getAnimationKeys 查 | { count } |
 | `keyBoneFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`bone`*(string) 骨骼名<br>`channel`*('translate'\|'rotate'\|'scale'\|'shear') 变换通道<br>`time`*(number) 时间点（秒）<br>`value`?(object) rotate 传数字（度）；translate / scale / shear 传 {x,y} | 给某根骨骼的某个变换通道打一帧。同一时间点重复打即覆盖，单位是秒 | { animation, bone, channel, time, value } |
 | `keyConstraintFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`constraint`*(string) 约束名<br>`channel`*(string) 数值通道名<br>`time`*(number) 时间点（秒）<br>`value`*(number) 该通道在这一帧的值 | 给约束的数值通道打一帧。物理约束的通道是 mix / inertia / strength / damping / mass / wind / gravity；IK 是 mix；变换 / 路径用各自的混合通道。同一时间点重复打即覆盖，单位是秒 | { animation, constraint, channel, time, value } |
@@ -121,8 +121,7 @@
 | `keySlotColorFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`slot`*(string) 插槽名<br>`time`*(number) 时间点（秒）<br>`color`*(string) 颜色 #RRGGBB 或 #RRGGBBAA | 打一帧插槽颜色（与附件颜色相乘，常用来做受击闪白 / 渐隐） | { animation, slot, time, color } |
 | `keySlotDisplayFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`slot`*(string) 插槽名<br>`time`*(number) 时间点（秒）<br>`attachment`*(string) 要显示的附件名；空串 = 不显示<br>`skin`?(string) 皮肤名；不传则用当前皮肤 | 打一帧「显示哪个附件」（换装动画的基础）。附件名给空串表示这一帧起不显示 | { animation, slot, time, attachment, displayIndex } |
 | `keySlotSubArmatureFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`slot`*(string) 挂了嵌套骨架 display 的插槽名<br>`time`*(number) 时间点（秒）<br>`clip`*(string) 子骨架里要播的动画名；空串 = 回 setup 姿态（可用 getProjectState 看别的骨架有哪些动画）<br>`playTimes`?(number) 播放次数：0 或负数 = 无限循环（默认 0；写 -1 更直白），正数 = 播几次后定格<br>`offset`?(number) 起始偏移（秒）：从子动画的第几秒开始（默认 0）<br>`speed`?(number) 倍速，1 = 原速（默认 1） | 打一帧「嵌套骨架播什么」：子骨架动画名（空串 = 回 setup 姿态）+ 播放次数（0 或负数 = 循环，每轮从 offset 起播）/ 起始偏移 / 倍速。用于「挥刀时刀光从第 3 帧起播」这类效果；插槽上要先有嵌套骨架 display | { animation, slot, time, clip, playTimes, offset, speed } |
-| `keySlotVisibleFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`slot`*(string) 插槽名<br>`time`*(number) 时间点（秒）<br>`visible`*(boolean) 是否可见 | 打一帧插槽的显示 / 隐藏 | { animation, slot, time, visible } |
-| `moveKeyframe` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`kind`*('bone'\|'slot'\|'deform'\|'drawOrder') 轨道种类<br>`target`?(string) 骨骼名 / 插槽名；kind=drawOrder 时忽略<br>`attachment`?(string) kind=deform 时的附件名<br>`channel`*(string) 通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/visible/subArmature<br>`from`*(number) 原时间点（秒）<br>`to`*(number) 新时间点（秒） | 把一条轨道上的关键帧从 from 秒挪到 to 秒。落点已有帧会覆盖它 | { moved, from, to, animation } |
+| `moveKeyframe` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`kind`*('bone'\|'slot'\|'deform'\|'drawOrder') 轨道种类<br>`target`?(string) 骨骼名 / 插槽名；kind=drawOrder 时忽略<br>`attachment`?(string) kind=deform 时的附件名<br>`channel`*(string) 通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/subArmature<br>`from`*(number) 原时间点（秒）<br>`to`*(number) 新时间点（秒） | 把一条轨道上的关键帧从 from 秒挪到 to 秒。落点已有帧会覆盖它 | { moved, from, to, animation } |
 | `pasteKeyframes` | `time`?(number) 粘贴起点（秒）；不传用当前播放头时间 | 把剪贴板里的关键帧粘贴到指定时间（不传 time 就贴到当前播放头）。关键帧之间相对间距保持不变 | { count, time } |
 | `removeAnimation` | `animation`*(string) 动画名 | 删除一条动画 | { animation } |
 | `removeBoneFrame` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`bone`*(string) 骨骼名<br>`channel`*('translate'\|'rotate'\|'scale'\|'shear') 变换通道<br>`time`*(number) 时间点（秒） | 删掉某根骨骼某个通道在指定时间点的关键帧 | { removed, animation } |
@@ -134,7 +133,7 @@
 | `setAnimationDuration` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`duration`*(number) 时长（秒） | 设置动画时长（秒）。注意：缩短到最后一帧之前会在播放时截掉后面的帧 | { name, duration } |
 | `setAnimationFrames` | `frames`*(number) 时长（帧数），至少 1<br>`animation`?(string) 动画名；不传 = 当前选中的动画 | 按帧数设置动画时长（帧数 ÷ 工程帧率 = 秒）。这是「可编辑范围」——改大就能在后面继续加帧；播放与导出仍按最后一个关键帧算。不能短于最后一个关键帧，不够时会自动抬高并说明 | { name, frames, duration } |
 | `setEvent` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`time`*(number) 事件帧所在时间点（秒）<br>`name`?(string) 新事件名<br>`stringParam`?(string) 字符串参数（空串 = 清空）<br>`intParam`?(number) 整数参数<br>`floatParam`?(number) 浮点参数 | 修改某个时间点上事件帧的名字 / 参数（只改给出的字段） | { time, name, stringParam, intParam, floatParam } |
-| `setKeyframeEasing` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`kind`*('bone'\|'slot'\|'deform'\|'drawOrder') 轨道种类<br>`target`?(string) 骨骼名 / 插槽名；kind=drawOrder 时忽略<br>`attachment`?(string) kind=deform 时的附件名<br>`channel`*(string) 通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/visible/subArmature<br>`time`*(number) 时间点（秒）<br>`easing`*('linear'\|'stepped'\|'bezier') 缓动方式<br>`curve`?(array) bezier 的 4 个控制量 [cx1, cy1, cx2, cy2] | 改某一帧的缓动方式。bezier 必须同时给 curve：[cx1, cy1, cx2, cy2] | { ok, easing, animation } |
+| `setKeyframeEasing` | `animation`?(string) 动画名；不传则用当前编辑动画<br>`kind`*('bone'\|'slot'\|'deform'\|'drawOrder') 轨道种类<br>`target`?(string) 骨骼名 / 插槽名；kind=drawOrder 时忽略<br>`attachment`?(string) kind=deform 时的附件名<br>`channel`*(string) 通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/subArmature<br>`time`*(number) 时间点（秒）<br>`easing`*('linear'\|'stepped'\|'bezier') 缓动方式<br>`curve`?(array) bezier 的 4 个控制量 [cx1, cy1, cx2, cy2] | 改某一帧的缓动方式。bezier 必须同时给 curve：[cx1, cy1, cx2, cy2] | { ok, easing, animation } |
 
 ## 皮肤与换装
 

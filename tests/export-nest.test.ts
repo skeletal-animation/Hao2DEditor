@@ -45,7 +45,6 @@ function heroDoc(): EditorDocument {
       color: [],
       displayIndex: [],
       displayAttachment: [],
-      visible: [],
       subArmature: [emptySubArmatureKeyframe(0, 'slash', 0, 0, 1)]
     }
   ]

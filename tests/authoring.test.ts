@@ -1133,7 +1133,7 @@ describe('重命名（引用级联）', () => {
       name: 'walk',
       duration: 1,
       bones: [],
-      slots: [{ slot: 'hand', color: [], displayIndex: [], displayAttachment: [], visible: [], subArmature: [] }],
+      slots: [{ slot: 'hand', color: [], displayIndex: [], displayAttachment: [], subArmature: [] }],
       deforms: [{ slot: 'hand', attachment: 'hand', frames: [] }],
       drawOrder: [{ time: 0, order: ['hand'] }],
       events: [],
@@ -1154,7 +1154,7 @@ describe('重命名（引用级联）', () => {
       name: 'walk',
       duration: 1,
       bones: [],
-      slots: [{ slot: 'hand', color: [], displayIndex: [], displayAttachment: ['hand', 'other'], visible: [], subArmature: [] }],
+      slots: [{ slot: 'hand', color: [], displayIndex: [], displayAttachment: ['hand', 'other'], subArmature: [] }],
       deforms: [{ slot: 'hand', attachment: 'hand', frames: [] }],
       drawOrder: [],
       events: [],
@@ -1166,6 +1166,33 @@ describe('重命名（引用级联）', () => {
     expect(doc.slots[0].attachment).toBe('fist')
     expect(doc.animations[0].slots[0].displayAttachment).toEqual(['fist', 'other'])
     expect(doc.animations[0].deforms[0].attachment).toBe('fist')
+  })
+
+  it('附件改名：只存在于非默认皮肤也能找到，且按同一皮肤判重', () => {
+    const doc = sampleDoc()
+    // 旧附件只放在 goblin 皮肤里（默认皮肤没有这个插槽）
+    doc.skins[0].slots = []
+    doc.skins.push({
+      name: 'goblin',
+      slots: [
+        {
+          slot: 'hand',
+          attachments: [
+            createAuthoringAttachment({ name: 'hand', type: 'region', image: 'a.png' }),
+            createAuthoringAttachment({ name: 'claw', type: 'region', image: 'b.png' })
+          ]
+        }
+      ]
+    })
+
+    // 同一个皮肤里已有 claw：必须拦截
+    expect(checkRename(doc, { kind: 'attachment', slot: 'hand' }, 'hand', 'claw')).toContain('已经有一个')
+    expect(applyRename(doc, { kind: 'attachment', slot: 'hand' }, 'hand', 'claw')).toBe(false)
+    expect(doc.skins[1].slots[0].attachments.map((a) => a.name)).toEqual(['hand', 'claw'])
+
+    // 不冲突时能正常改掉非默认皮肤里的附件
+    expect(applyRename(doc, { kind: 'attachment', slot: 'hand' }, 'hand', 'fist')).toBe(true)
+    expect(doc.skins[1].slots[0].attachments.map((a) => a.name)).toEqual(['fist', 'claw'])
   })
 
   it('重名 / 空名被预检拦截，不产生改动', () => {

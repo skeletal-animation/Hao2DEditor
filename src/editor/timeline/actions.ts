@@ -105,7 +105,6 @@ function snapshotPose(bundle: RuntimeBundle): PoseSnapshot {
       const attachments = skin >= 0 ? bundle.maps.skinArr[skin].attachments : []
       return attachments[bundle.skeleton.slotDisplayIndex[slotIndex]]?.name ?? ''
     }),
-    slotVisible: bundle.skeleton.slotVisible,
     deformOffsets: bundle.skeleton.deformOffsets,
     boneIndex: bundle.boneIndex,
     slotIndex: bundle.slotIndex,
@@ -561,7 +560,6 @@ function channelLabel(channel: string): string {
   if (channel === 'shear') return t('斜切')
   if (channel === 'display') return t('显示')
   if (channel === 'color') return t('颜色')
-  if (channel === 'visible') return t('可见性')
   if (channel === 'order') return t('绘制顺序')
   if (channel === 'offsets') return 'FFD'
   return channel

@@ -12,7 +12,6 @@ import {
   keySlotColor,
   keySlotDisplay,
   keySlotSubArmature,
-  keySlotVisible,
   removeBoneKeyframe,
   removeDeformKeyframe
 } from './animationCommands'
@@ -200,24 +199,6 @@ export function keySlotDisplayFrame(
   }
   keySlotDisplay(anim, slot.name, time, displayIndex, name)
   return { animation: anim.name, slot: slot.name, time, attachment: name, displayIndex }
-}
-
-export interface KeySlotVisibleFrameOptions {
-  animation?: string
-  slot: string
-  time: number
-  visible: boolean
-}
-
-export function keySlotVisibleFrame(
-  doc: EditorDocument,
-  options: KeySlotVisibleFrameOptions
-): { animation: string; slot: string; time: number; visible: boolean } {
-  const anim = requireAnimation(doc, options.animation)
-  const slot = requireSlot(doc, options.slot)
-  const time = requireTime(options.time)
-  keySlotVisible(anim, slot.name, time, options.visible !== false)
-  return { animation: anim.name, slot: slot.name, time, visible: options.visible !== false }
 }
 
 export interface KeySlotColorFrameOptions {
@@ -443,10 +424,9 @@ function framesOf(
     if (!track) throw new Error(t('动画「{0}」里没有插槽「{1}」的轨道', [anim.name, target]))
     if (channel === 'display') return track.displayIndex as unknown as Frames
     if (channel === 'color') return track.color as unknown as Frames
-    if (channel === 'visible') return track.visible as unknown as Frames
     // 嵌套骨架通道：帧是对象（动画名 + 次数 / 偏移 / 倍速），但「按时间定位」的语义与其它轨道一致
     if (channel === 'subArmature') return (track.subArmature ?? []) as unknown as Frames
-    throw new Error(t('插槽通道只能是 display / color / visible / subArmature，收到 {0}', channel))
+    throw new Error(t('插槽通道只能是 display / color / subArmature，收到 {0}', channel))
   }
   const track = anim.deforms.find((item) => item.slot === target && item.attachment === (attachment ?? ''))
   if (!track) {
@@ -462,7 +442,7 @@ export interface KeyTargetOptions {
   target?: string
   /** kind = deform 时的附件名 */
   attachment?: string
-  /** bone: translate/rotate/scale/shear；slot: display/color/visible/subArmature */
+  /** bone: translate/rotate/scale/shear；slot: display/color/subArmature */
   channel?: string
 }
 

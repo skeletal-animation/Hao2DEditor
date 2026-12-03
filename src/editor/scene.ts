@@ -70,7 +70,7 @@ export interface ShearBox {
 import type { MeshBuildResult } from '@core/skin/meshBuilder'
 import type { AttachmentData } from '@core/model/types'
 import type { AuthoringAttachment, EditorDocument, StageImage } from '@core/model/authoring'
-import { animationDuration, applyPreviewSlotColors, applyValueChanges, buildRuntime, needsRebuild } from './runtime'
+import { animationDuration, applyAnimationChanges, applyPreviewSlotColors, applyValueChanges, buildRuntime, needsRebuild } from './runtime'
 import type { RuntimeBundle } from './runtime'
 import { useProjectStore } from './store/projectStore'
 import type { NestRuntime } from '@core/nesting/nestRuntime'
@@ -519,11 +519,14 @@ export class EditorScene {
       }
       this.markDirty()
     } else {
-      // 只改了「值」（目前是插槽颜色）：运行期原地更新，**不重建**。
-      // 重建是全量重编译 + 销毁重建视图 + 新建玩家；热更只是几次分量赋值（见 `applyValueChanges`）。
+      // 只改了「值」（插槽颜色 / 动画数据）：运行期原地更新，**不重建**。
+      // 重建是全量重编译 + 销毁重建视图 + 新建玩家；热更只是几次分量赋值 / 换一份动画数组
+      // （见 `applyValueChanges` 与 `applyAnimationChanges`）。拖颜色 / 拖关键帧走这里。
       const bundle = this.bundle
       if (bundle) {
         applyValueChanges(bundle, doc)
+        // 必须在改 `sourceDocument` 之前调：热更要拿它跟新文档比，判断动画到底变没变
+        applyAnimationChanges(bundle, doc, this.animationName, this.viewState.time)
         // 引用要跟上：它既是「这份 bundle 编译自哪份文档」，也是下次值比较的基准
         bundle.sourceDocument = doc
         this.invalidateSkin()

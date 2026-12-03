@@ -327,7 +327,9 @@ function writeSlotAnims(writer: ByteWriter, arr: readonly SlotAnim[]): void {
     writeColorKeyframes(writer, anim.color)
     writeIntKeyframes(writer, anim.displayIndex)
     writer.writeStringArray(anim.displayAttachment)
-    writeIntKeyframes(writer, anim.visible)
+    // 可见性轨道已移除（显示 / 隐藏由 displayIndex = -1 表达）；这里写一条空轨道占位，
+    // 保持与 Unity 端 Hao2DCodec 逐字节一致的段布局，不升版本也能让老运行库继续读
+    writeIntKeyframes(writer, [])
     // v8：「子骨架」控制帧（动画名 + 次数 / 偏移 / 倍速）
     const sub = anim.subArmature ?? []
     writer.writeInt32(sub.length)
@@ -520,13 +522,6 @@ export function collectHao2dWarnings(asset: RuntimeAsset): string[] {
     warnings.push(t('动画包含非 IK 约束的关键帧轨道，这些轨道无法写入 .hao2d'))
   } else if (hasConstraintAnim) {
     warnings.push(t('约束关键帧会写入 iks 段（仅 mix 生效），其余约束参数不会被导出'))
-  }
-
-  const visibleTracks = asset.animations.some((anim) =>
-    anim.slots.some((slotAnim) => slotAnim.visible.length > 0)
-  )
-  if (visibleTracks) {
-    warnings.push(t('存在插槽可见性轨道：Unity 端 Hao2D 运行时不采样该轨道（编辑器会采样）'))
   }
 
   return warnings

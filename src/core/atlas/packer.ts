@@ -55,8 +55,12 @@ interface Rect {
 /**
  * MaxRects（BSSF，Best Short Side Fit）装箱。
  *
- * 逐页填充：每页从初始尺寸开始试探，若一个图块都放不下则把页尺寸翻倍重试（上限 maxSize）；
- * 放满一页后开新页。装箱结果是**确定性**的（按面积降序 + 稳定的插入顺序），便于产物可复现。
+ * 逐页填充：每页从初始尺寸开始往上试，找到**能装下剩余全部图块**的最小尺寸就直接收工；
+ * 一路到 maxSize 都装不全，就用 maxSize 装这一页、剩下的开新页。装箱结果是**确定性**的
+ * （按面积降序 + 稳定的插入顺序），便于产物可复现。
+ *
+ * 注意以前只检查「第一个（最大的）图块能不能放下」就定页尺寸：三张 500px 的碎图在 512 页里
+ * 一页只放得下一张，于是用户明明把「单页最大」调到 2048，还是被拆成好几页。
  */
 export function packMaxRects(items: readonly PackItem[], options: PackOptions = {}): PackResult {
   const maxSize = Math.max(64, options.maxSize ?? 2048)
@@ -75,72 +79,69 @@ export function packMaxRects(items: readonly PackItem[], options: PackOptions = 
 
   const tooBig = pending.filter((item) => item.width + padding > maxSize || item.height + padding > maxSize)
   for (const item of tooBig) failed.push(item.id)
-  const queue = pending.filter((item) => !tooBig.includes(item))
+  let queue = pending.filter((item) => !tooBig.includes(item))
 
   let pageIndex = 0
   while (queue.length > 0) {
+    // 小页优先：装得下全部剩余图块的最小尺寸最省纹理；装不全才一路放大到 maxSize
     let size = initialSize
-    let bin: MaxRectsBin | null = null
-    let placedAny = false
-
-    // 找一个「至少能放下一个图块」的页尺寸
-    while (size <= maxSize) {
-      const candidate = new MaxRectsBin(size, size, padding, border)
-      const probe = queue[0]
-      if (candidate.insert(probe.width + padding, probe.height + padding)) {
-        bin = new MaxRectsBin(size, size, padding, border)
-        break
-      }
+    let attempt = fillPage(new MaxRectsBin(size, size, padding, border), queue, padding)
+    while (attempt.remaining.length > 0 && size < maxSize) {
       size = Math.min(maxSize, ceilPowerOfTwo(size + 1))
-      if (size === maxSize) {
-        const last = new MaxRectsBin(size, size, padding, border)
-        if (last.insert(probe.width + padding, probe.height + padding)) {
-          bin = new MaxRectsBin(size, size, padding, border)
-        }
-        break
-      }
+      attempt = fillPage(new MaxRectsBin(size, size, padding, border), queue, padding)
     }
 
-    if (!bin) {
+    if (attempt.placed.length === 0) {
       for (const item of queue) failed.push(item.id)
       break
     }
 
-    let usedWidth = 0
-    let usedHeight = 0
-    for (let i = 0; i < queue.length; ) {
-      const item = queue[i]
-      const spot = bin.insert(item.width + padding, item.height + padding)
-      if (!spot) {
-        i++
-        continue
-      }
+    for (const entry of attempt.placed) {
       placements.push({
-        id: item.id,
+        id: entry.item.id,
         page: pageIndex,
-        x: spot.x + Math.floor(padding / 2),
-        y: spot.y + Math.floor(padding / 2),
-        width: item.width,
-        height: item.height
+        x: entry.x,
+        y: entry.y,
+        width: entry.item.width,
+        height: entry.item.height
       })
-      usedWidth = Math.max(usedWidth, spot.x + item.width + padding)
-      usedHeight = Math.max(usedHeight, spot.y + item.height + padding)
-      placedAny = true
-      queue.splice(i, 1)
     }
-
-    if (!placedAny) {
-      for (const item of queue) failed.push(item.id)
-      break
-    }
-
-    const pageWidth = trimPages ? Math.min(size, Math.max(1, ceilPowerOfTwo(usedWidth))) : size
-    const pageHeight = trimPages ? Math.min(size, Math.max(1, ceilPowerOfTwo(usedHeight))) : size
-    pages.push({ index: pageIndex, width: pageWidth, height: pageHeight, usedWidth, usedHeight })
+    const pageWidth = trimPages ? Math.min(size, Math.max(1, ceilPowerOfTwo(attempt.usedWidth))) : size
+    const pageHeight = trimPages ? Math.min(size, Math.max(1, ceilPowerOfTwo(attempt.usedHeight))) : size
+    pages.push({ index: pageIndex, width: pageWidth, height: pageHeight, usedWidth: attempt.usedWidth, usedHeight: attempt.usedHeight })
     pageIndex++
+    queue = attempt.remaining
   }
 
   return { pages, placements, failed }
+}
+
+/** 往一张空页里按顺序尽量多装（不改动入参），返回装下的图块与放不下的剩余 */
+function fillPage(
+  bin: MaxRectsBin,
+  queue: readonly PackItem[],
+  padding: number
+): {
+  placed: Array<{ item: PackItem; x: number; y: number }>
+  remaining: PackItem[]
+  usedWidth: number
+  usedHeight: number
+} {
+  const placed: Array<{ item: PackItem; x: number; y: number }> = []
+  const remaining: PackItem[] = []
+  let usedWidth = 0
+  let usedHeight = 0
+  for (const item of queue) {
+    const spot = bin.insert(item.width + padding, item.height + padding)
+    if (!spot) {
+      remaining.push(item)
+      continue
+    }
+    placed.push({ item, x: spot.x + Math.floor(padding / 2), y: spot.y + Math.floor(padding / 2) })
+    usedWidth = Math.max(usedWidth, spot.x + item.width + padding)
+    usedHeight = Math.max(usedHeight, spot.y + item.height + padding)
+  }
+  return { placed, remaining, usedWidth, usedHeight }
 }
 
 /** 单页 MaxRects：维护空闲矩形列表，插入时选「短边浪费最小」的位置 */

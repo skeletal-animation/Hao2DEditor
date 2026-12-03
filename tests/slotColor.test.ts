@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createAuthoringAnim, createEmptyDocument } from '@core/model/authoring'
+import { createSampleDocument } from '@core/sample'
 import { BlendMode } from '@core/model/types'
 import { useProjectStore } from '@editor/store/projectStore'
 import { useModeStore } from '@editor/store/modeStore'
@@ -215,5 +216,32 @@ describe('打帧收尾的高亮：同一帧不重复滚 / 不重复闪', () => {
     highlightSlotColorKey('torso', 0.5)
     expect(useTimelineStore.getState().selectedKeys).toHaveLength(1)
     expect(useTimelineStore.getState().selectedKeys[0].target).toBe('torso')
+  })
+})
+
+describe('setup 颜色热更：按插槽名落到运行期', () => {
+  it('数组顺序与 zOrder 顺序不同时，改透明度不会写到别的插槽', async () => {
+    const { applyValueChanges, buildRuntime } = await import('@editor/runtime')
+    const doc = createSampleDocument()
+    // 造出「文档数组顺序 ≠ 编译后的 asset.slots 顺序」：把第 0 个插槽压到最上层
+    doc.slots.forEach((slot, index) => {
+      slot.zOrder = index
+    })
+    doc.slots[0].zOrder = 99
+
+    const bundle = buildRuntime(doc, doc.editorMeta.activeSkin ?? '')
+    const target = doc.slots[0].name
+    const index = bundle.slotIndex[target]
+    expect(index).toBeGreaterThanOrEqual(0)
+    // 编译确实按 zOrder 重排过：运行期下标已经不是文档里的 0
+    expect(index).not.toBe(0)
+
+    const next = structuredClone(doc)
+    next.slots[0].color = `${next.slots[0].color.slice(0, 7)}00`
+    applyValueChanges(bundle, next)
+
+    expect(bundle.asset.slots[index].color.a).toBe(0)
+    // 其它插槽不该被顺手改掉（按文档下标写就会改到第一个运行期插槽上）
+    expect(bundle.asset.slots.filter((_, i) => i !== index).every((slot) => slot.color.a === 1)).toBe(true)
   })
 })

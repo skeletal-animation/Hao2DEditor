@@ -223,6 +223,10 @@
 动画里换装用 `keySlotDisplayFrame {slot, time, attachment, skin}`：
 `attachment` 空串 = 该帧起不显示；切皮肤只影响预览，真正的切换靠这条帧。
 
+**setup（没有动画的时候）显示什么也是 display 说了算**：`setSlotProps {slot, attachment:"附件名"}`，
+不显示就 `setSlotProps {slot, attachment:""}`。不要用 `visible` —— 那是编辑器视口行首的「眼睛」，
+只影响编辑时看不看得到，**不参与导出**，把它当 setup 隐藏用，游戏里照样会显示。
+
 ---
 
 ## 7. 骨架嵌套（换武器 / 挂特效）

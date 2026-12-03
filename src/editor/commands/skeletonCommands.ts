@@ -141,13 +141,17 @@ export function registerSkeletonCommands(): void {
     {
       name: 'addSlot',
       title: '新建插槽',
-      description: '新建插槽（插槽是附件的载体，必须挂在骨骼上）。不传 bone 就挂到层级根骨骼下',
+      description:
+        '新建插槽（插槽是附件的载体，必须挂在骨骼上）。不传 bone 就挂到层级根骨骼下。显示哪个附件用 addDisplay / setSlotProps 的 attachment；visible 只是编辑器视口眼睛，不参与导出',
       args: {
         name: { type: 'string', description: '插槽名；不传则为 slot' },
         bone: { type: 'string', description: '宿主骨骼名；不传则用层级根骨骼' },
         zOrder: { type: 'number', description: '绘制层序（越小越先画）；不传则排到最后' },
         color: { type: 'string', description: '插槽颜色 #RRGGBBAA' },
-        visible: { type: 'boolean', description: '是否可见' },
+        visible: {
+          type: 'boolean',
+          description: '编辑器视口的临时显示开关（层级树行首眼睛）；**不参与导出**，控制 setup 显示哪个附件请用 attachment'
+        },
         locked: { type: 'boolean', description: '锁定' }
       },
       returns: '{ name, bone }'
@@ -176,13 +180,16 @@ export function registerSkeletonCommands(): void {
       name: 'setSlotProps',
       title: '设置插槽属性',
       description:
-        '写入插槽的颜色 / 混合模式 / 可见性 / 锁定 / setup 显示项。换宿主骨骼请用 setSlotHost（那个会保持全局位姿）',
+        '写入插槽的颜色 / 混合模式 / 锁定 / setup 显示项。**setup 里隐藏插槽或切换显示内容用 attachment（空串 = 不显示）**；visible 只是编辑器视口的眼睛开关，不参与导出。换宿主骨骼请用 setSlotHost（那个会保持全局位姿）',
       args: {
         slot: { type: 'string', description: '插槽名', required: true },
         color: { type: 'string', description: '插槽颜色 #RRGGBBAA（与附件颜色相乘）' },
         blendMode: { type: 'string', description: '混合模式', values: ['Normal', 'Additive', 'Multiply', 'Screen'] },
-        attachment: { type: 'string', description: 'setup pose 显示的附件名；空串 = 不显示' },
-        visible: { type: 'boolean', description: '是否可见' },
+        attachment: { type: 'string', description: 'setup pose 显示的附件名；空串 = 不显示（这就是 setup 隐藏插槽的方式）' },
+        visible: {
+          type: 'boolean',
+          description: '编辑器视口里的临时显示开关（层级树行首眼睛）；不参与导出，不要用它做 setup 的显示 / 隐藏'
+        },
         locked: { type: 'boolean', description: '锁定' }
       },
       returns: '{ slot, changedFields: [...] }'

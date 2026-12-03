@@ -56,6 +56,38 @@ describe('MaxRects 图集打包', () => {
     expect(result.pages.length).toBe(3)
   })
 
+  it('单页上限够大时，一页能装下的就装进一页（按全部剩余图块决定页尺寸）', () => {
+    const items = [
+      { id: 'a', width: 300, height: 300 },
+      { id: 'b', width: 300, height: 300 },
+      { id: 'c', width: 300, height: 300 }
+    ]
+    // 512 的页只放得下一个；1024 能放下全部三个 —— 以前按「首块能放下」定 512，会拆成 3 页
+    const result = packMaxRects(items, { maxSize: 2048, initialSize: 512, padding: 0, border: 0 })
+    expect(result.pages).toHaveLength(1)
+    expect(result.placements).toHaveLength(3)
+    expect(result.pages[0].width).toBeLessThanOrEqual(1024)
+    expect(result.pages[0].height).toBeLessThanOrEqual(1024)
+  })
+
+  it('页尺寸随内容增长，但不超过单页上限', () => {
+    // 500×500 四个：512 页装不下两个，1024 页正好 2×2
+    const grown = packMaxRects(
+      [0, 1, 2, 3].map((i) => ({ id: `q${i}`, width: 500, height: 500 })),
+      { maxSize: 1024, initialSize: 512, padding: 0, border: 0 }
+    )
+    expect(grown.pages).toHaveLength(1)
+    expect(grown.pages[0].width).toBeLessThanOrEqual(1024)
+
+    // 600×600 在 1024 页里一行只放得下一个 → 仍然按上限拆页，不会无限放大
+    const capped = packMaxRects(
+      [0, 1, 2, 3].map((i) => ({ id: `p${i}`, width: 600, height: 600 })),
+      { maxSize: 1024, initialSize: 512, padding: 0, border: 0 }
+    )
+    expect(capped.pages).toHaveLength(4)
+    expect(capped.pages.every((page) => page.width <= 1024)).toBe(true)
+  })
+
   it('超过单页上限的图块被记为失败', () => {
     const result = packMaxRects([{ id: 'huge', width: 4096, height: 64 }], { maxSize: 1024 })
     expect(result.failed).toEqual(['huge'])
@@ -256,6 +288,25 @@ describe('导出准备（图集缩放）', () => {
       plan.atlas.regions.reduce((sum, region) => sum + region.width * region.height, 0)
     expect(area(tiny)).toBeLessThan(area(full))
     expect(tiny.pageFiles).toHaveLength(tiny.atlas.pages.length)
+  })
+
+  it('层级树眼睛隐藏的插槽：导出与预览仍按可见处理（眼睛只是编辑器状态）', () => {
+    const doc = documentWithImages()
+    const slotName = doc.slots[0].name
+    doc.slots[0].visible = false
+    // 编辑器侧仍尊重眼睛：编译产物里是隐藏的（视口里确实不画）
+    expect(compileDocument(doc).asset.slots.find((slot) => slot.name === slotName)?.visible).toBe(false)
+
+    useProjectStore.getState().setDocument(doc, null, false)
+    const plan = prepareRuntimeExport({ scale: 1, maxSize: 2048 })
+    expect(plan.skeletons[0].asset.slots.find((slot) => slot.name === slotName)?.visible).toBe(true)
+
+    // 预览与落盘是同一份数据：ske 文本里也必须写成可见
+    const decoded = assetFromJson(
+      parseRuntimeSke(serializeRuntimeSke(plan.skeletons[0].asset, { atlasFileName: plan.atlasName })),
+      null
+    )
+    expect(decoded.slots.find((slot) => slot.name === slotName)?.visible).toBe(true)
   })
 
   it('运行库读缩放后的产物：显示尺寸不变、UV 原样带过去（缩放不需要运行时补偿）', () => {

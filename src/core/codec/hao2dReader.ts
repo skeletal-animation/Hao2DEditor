@@ -5,6 +5,7 @@ import { AnimType, AttachmentType, BlendMode, createAttachmentData, createBoneDa
 import type { AttachmentData, BoneData, SkinData, SkinSlotData, SlotData, VertexWeight } from '../model/types'
 import { createRuntimeAsset } from '../model/asset'
 import type { RuntimeAsset } from '../model/asset'
+import { migrateAssetVisibleTracks } from './visibleMigration'
 import { createIkConstraint, createPhysicsConstraint } from '../model/constraints'
 import type { IkConstraint, PhysicsConstraint, PhysicsScaleYMode } from '../model/constraints'
 import type {
@@ -98,6 +99,9 @@ export function readHao2d(bytes: Uint8Array): Hao2dReadResult {
     gravityY,
     images: textureNames.map((name) => ({ name, path: name, width: 0, height: 0 }))
   })
+
+  // 旧 .hao2d 的可见性轨道：按运行期 setup 口径并入显示轨道（需要皮肤与默认皮肤都读完之后才能算）
+  migrateAssetVisibleTracks(asset)
 
   if (constraints.length === 0 && animations.some((anim) => anim.iks.length > 0)) {
     warnings.push(t('动画包含 iks 轨道但资源没有 IK 约束，这些轨道会被忽略'))
@@ -419,7 +423,7 @@ function readAnimations(reader: ByteReader, version: number): AnimData[] {
     const name = reader.readString()
     const duration = reader.readFloat32()
     const bones = readBoneAnims(reader)
-    const slots = readSlotAnims(reader, version)
+    const slotAnims = readSlotAnims(reader, version)
     const deforms = readDeformAnims(reader)
     const drawOrder = readDrawOrder(reader)
     const events = readEvents(reader)
@@ -432,7 +436,7 @@ function readAnimations(reader: ByteReader, version: number): AnimData[] {
       name,
       duration,
       bones,
-      slots,
+      slots: slotAnims,
       deforms,
       drawOrder,
       events,
@@ -543,7 +547,11 @@ function readSlotAnims(reader: ByteReader, version: number): SlotAnim[] {
     const color = readColorKeyframes(reader)
     const displayIndex = readIntKeyframes(reader)
     const displayAttachment = reader.readStringArray()
-    const visible = readIntKeyframes(reader)
+    /*
+     * 旧文件里还有「可见性轨道」段（必须在同一位置读掉，否则后续段整体错位）。
+     * 先挂到轨道上：等整个资产（含皮肤 / 默认皮肤）读完后，再按运行期同一口径迁移成显示轨道。
+     */
+    const legacyVisible = readIntKeyframes(reader)
     // v8：「子骨架」控制帧（旧版本没有，读成空轨道）。离散量按阶跃处理
     const subArmature: SubArmatureKeyframe[] = []
     if (version >= 8) {
@@ -560,7 +568,11 @@ function readSlotAnims(reader: ByteReader, version: number): SlotAnim[] {
         })
       }
     }
-    out.push({ slotIndex, color, displayIndex, displayAttachment, visible, subArmature })
+    const track: SlotAnim = { slotIndex, color, displayIndex, displayAttachment, subArmature }
+    if (legacyVisible.length > 0) {
+      ;(track as unknown as { visible: IntKeyframe[] }).visible = legacyVisible
+    }
+    out.push(track)
   }
   return out
 }

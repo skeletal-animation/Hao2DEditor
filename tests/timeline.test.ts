@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Easing } from '@core/model/animation'
-import { createAuthoringBone, createEmptyDocument } from '@core/model/authoring'
+import { createAuthoringAnim, createAuthoringBone, createEmptyDocument } from '@core/model/authoring'
 import type { AuthoringAnimData, EditorDocument } from '@core/model/authoring'
 import { createIkConstraint, createPhysicsConstraint } from '@core/model/constraints'
 import { defaultConstraintState } from '@core/constraints/solver'
@@ -22,6 +22,7 @@ import {
 import type { KeySelector } from '@editor/timeline/model'
 import { keyBoneChannel, keyDeform, keyEventFrame, keySlotDisplay } from '@editor/commands/animationCommands'
 import { pickAnimationForAnimate } from '@editor/store/modeStore'
+import { animationDuration } from '@editor/runtime'
 import { useSelectionStore } from '@editor/store/selectionStore'
 import { useTimelineStore } from '@editor/store/timelineStore'
 
@@ -156,7 +157,7 @@ describe('时间轴模型', () => {
     expect(buildTimeline(null)).toEqual([])
   })
 
-  it('没打过帧的通道不占行：「显示」「可见性」只在有帧时出现', () => {
+  it('没打过帧的通道不占行：「显示」只在有帧时出现', () => {
     const anim: AuthoringAnimData = {
       name: 'idle',
       duration: 2,
@@ -167,20 +168,18 @@ describe('时间轴模型', () => {
       events: [],
       constraints: []
     }
-    // 插槽只有颜色帧：没有「显示」帧 / 「可见性」帧，这两行都不该出现（否则就是删不掉的空行）
+    // 插槽只有颜色帧：没有「显示」帧，这一行不该出现（否则就是删不掉的空行）
     anim.slots.push({
       slot: 'head',
       color: [{ time: 0, value: { r: 1, g: 1, b: 1, a: 1 }, easing: 1, curve: null }],
       displayIndex: [],
       displayAttachment: [],
-      visible: [],
       subArmature: []
     })
 
     const tracks = buildTimeline(anim)
     expect(tracks.some((track) => track.id === 'slot:head:color')).toBe(true)
     expect(tracks.some((track) => track.id === 'slot:head:display')).toBe(false)
-    expect(tracks.some((track) => track.id === 'slot:head:visible')).toBe(false)
     // 分组行只在真有子轨时出现，且帧数与子轨一致
     expect(tracks.find((track) => track.id === 'slot:head')?.keyCount).toBe(1)
   })
@@ -244,7 +243,6 @@ describe('关键帧编辑', () => {
       localShear: new Float32Array([0, 0]),
       slotColors: [{ r: 1, g: 0.5, b: 0.25, a: 1 }],
       slotDisplayIndex: new Int32Array([1]),
-      slotVisible: new Uint8Array([1]),
       deformOffsets: [null],
       boneIndex: { root: 0 },
       slotIndex: { head: 0 }
@@ -259,11 +257,10 @@ describe('关键帧编辑', () => {
     )
     expect(count).toBe(1)
     const slot = d.animations[0].slots.find((item) => item.slot === 'head')
-    // 只新增了显示帧（原有 0 / 1 两帧），颜色与可见性都没被碰
+    // 只新增了显示帧（原有 0 / 1 两帧），颜色没被碰
     expect(slot?.displayIndex.map((k) => k.time)).toEqual([0, 0.25, 1])
     expect(slot?.displayIndex[1].value).toBe(1)
     expect(slot?.color.length ?? -1).toBe(0)
-    expect(slot?.visible.length ?? -1).toBe(0)
     // 骨骼通道也没被打帧
     expect(d.animations[0].bones[0].rotate.map((k) => k.time)).toEqual([0, 1])
   })
@@ -279,7 +276,6 @@ describe('关键帧编辑', () => {
       slotColors: [{ r: 1, g: 1, b: 1, a: 1 }],
       slotDisplayIndex: new Int32Array([2]),
       slotDisplayNames: ['bgC'],
-      slotVisible: new Uint8Array([1]),
       deformOffsets: [null],
       boneIndex: { root: 0 },
       slotIndex: { head: 0 }
@@ -340,7 +336,6 @@ describe('关键帧编辑', () => {
           ],
           // 坏数据：名字只有一个（老版本删除帧时漏删/错位）
           displayAttachment: ['head'],
-          visible: [],
           subArmature: []
         }
       ],
@@ -587,7 +582,6 @@ describe('打关键帧', () => {
     localShear: Float32Array.from([0, 0]),
     slotColors: [{ r: 1, g: 0.5, b: 0.25, a: 1 }],
     slotDisplayIndex: Int32Array.from([1]),
-    slotVisible: Uint8Array.from([1]),
     deformOffsets: [[0.1, 0.2]] as Array<number[] | null>,
     boneIndex: { root: 0 },
     slotIndex: { torso: 0 }
@@ -730,7 +724,6 @@ describe('约束打关键帧（IK 的混合）', () => {
       localShear: Float32Array.from([0, 0]),
       slotColors: [{ r: 1, g: 1, b: 1, a: 1 }],
       slotDisplayIndex: Int32Array.from([0]),
-      slotVisible: Uint8Array.from([1]),
       deformOffsets: [null],
       boneIndex: { root: 0 },
       slotIndex: {},
@@ -775,5 +768,110 @@ describe('约束打关键帧（IK 的混合）', () => {
     const physics = docWithIk()
     physics.constraints = [{ ...createPhysicsConstraint(), name: 'phys', bones: ['root'], target: '' }]
     expect(keyframeTargets(physics, 'idle', poseWithIkState(), [{ kind: 'constraint', target: 'phys', attachment: '' }], 0)).toBe(0)
+  })
+})
+
+/*
+ * 拖动关键帧是时间轴上最高频的编辑：每次 pointermove 都会换一份文档。
+ * 走完整重建（全量编译 + 销毁重建 SkeletonView + 新建播放器）会让画面「一顿一闪」，
+ * 播放头若用写入前的旧时长夹取，还会每帧落后一档。
+ */
+describe('拖动关键帧：热更运行期，不重建', () => {
+  const dragSelector = (time: number): KeySelector => ({
+    kind: 'slot',
+    target: 'torso',
+    attachment: '',
+    channel: 'color',
+    time
+  })
+
+  /** 一根骨骼 + 一个插槽，颜色轨：0s 不透明 → 1s 全透明 */
+  function dragDoc(): EditorDocument {
+    const d = createEmptyDocument('t')
+    d.bones.push(createAuthoringBone({ name: 'root' }))
+    d.slots.push({
+      name: 'torso',
+      bone: 'root',
+      color: '#FFFFFFFF',
+      blendMode: 0,
+      zOrder: 0,
+      z: 0,
+      attachment: '',
+      visible: true,
+      locked: false
+    })
+    d.animations.push({
+      ...createAuthoringAnim('idle', 1),
+      slots: [
+        {
+          slot: 'torso',
+          color: [
+            { time: 0, value: { r: 1, g: 1, b: 1, a: 1 }, easing: Easing.Linear, curve: null },
+            { time: 1, value: { r: 1, g: 1, b: 1, a: 0 }, easing: Easing.Linear, curve: null }
+          ],
+          displayIndex: [],
+          displayAttachment: [],
+          subArmature: []
+        }
+      ]
+    })
+    return d
+  }
+
+  it('只改关键帧时间：运行期不需要重建（否则每 move 一次就重建视图）', async () => {
+    const { buildRuntime, needsRebuild } = await import('@editor/runtime')
+    const doc = dragDoc()
+    const bundle = buildRuntime(doc, '')
+    const next = structuredClone(doc)
+    expect(setKeysTimes(next, 'idle', [{ selector: dragSelector(1), time: 1.4 }])).toBe(1)
+
+    expect(needsRebuild(bundle, next, '')).toBe(false)
+  })
+
+  it('热更后播放器按新帧采样（不再指着旧的 AnimData）', async () => {
+    const { applyAnimationChanges, buildRuntime } = await import('@editor/runtime')
+    const doc = dragDoc()
+    const bundle = buildRuntime(doc, '')
+    bundle.player.play('idle', true)
+    bundle.player.time = 0.75
+    // 新数据之前：0.75s 是两帧之间的线性插值
+    expect(bundle.skeleton.slotColors[0].a).toBeCloseTo(0.25)
+
+    const next = structuredClone(doc)
+    setKeysTimes(next, 'idle', [{ selector: dragSelector(0), time: 0.5 }])
+    expect(applyAnimationChanges(bundle, next, 'idle', 0.75)).toBe(true)
+
+    // 首帧挪到 0.5s 后，0.75s 的插值变成 1 → 0 的中点（旧数据仍是 0.25）
+    expect(bundle.asset.animations[0].slots[0].color.map((key) => key.time)).toEqual([0.5, 1])
+    expect(bundle.player.currentAnimData).toBe(bundle.asset.animations[0])
+    expect(bundle.skeleton.slotColors[0].a).toBeCloseTo(0.5)
+  })
+
+  it('动画没变时不动播放器（拖颜色等其它编辑不该重设时间）', async () => {
+    const { applyAnimationChanges, buildRuntime } = await import('@editor/runtime')
+    const doc = dragDoc()
+    const bundle = buildRuntime(doc, '')
+    bundle.player.play('idle', true)
+    bundle.player.time = 0.5
+
+    const next = structuredClone(doc)
+    next.slots[0].color = '#FF0000FF'
+    expect(applyAnimationChanges(bundle, next, 'idle', 0)).toBe(false)
+    expect(bundle.player.time).toBeCloseTo(0.5)
+  })
+
+  it('拖到旧时长之外：夹取上限必须用写入后的时长，否则播放头停在旧末尾', () => {
+    const doc = dragDoc()
+    const before = animationDuration(doc, 'idle')
+    const target = 1.4
+    const next = structuredClone(doc)
+    setKeysTimes(next, 'idle', [{ selector: dragSelector(1), time: target }])
+
+    const after = animationDuration(next, 'idle')
+    expect(after).toBeCloseTo(target)
+    // 写入后夹取 → 播放头停在被拖的帧上
+    expect(Math.min(after, target)).toBeCloseTo(target)
+    // 写入前夹取（旧写法）→ 卡在旧的 1s，视口比帧落后一格
+    expect(Math.min(before, target)).toBeCloseTo(before)
   })
 })

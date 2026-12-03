@@ -3,7 +3,7 @@ import { Skeleton } from '@core/model/skeleton'
 import { buildRuntimeMaps } from '@core/model/asset'
 import type { RuntimeAsset, RuntimeMaps } from '@core/model/asset'
 import type { EditorDocument } from '@core/model/authoring'
-import { compileDocument } from '@core/codec/compile'
+import { compileAnimationsOnly, compileDocument } from '@core/codec/compile'
 import type { CompileResult } from '@core/codec/compile'
 import { hexToRgba } from '@core/util/color'
 import { NestRuntime } from '@core/nesting/nestRuntime'
@@ -165,17 +165,27 @@ export function needsRebuild(
 }
 
 /**
- * 文档是不是**只改了热更字段**（目前只有插槽颜色）。
+ * 文档是不是**只改了热更字段**（插槽颜色 / 动画数据）。
  *
  * 注意 `slots[i].color` 之外的插槽字段（绑定骨骼 / 层级 / 显示附件 / 可见性 / 混合模式）
  * 都会改变运行期结构，必须重建。
+ *
+ * `animations` 整块跳过：关键帧 / 缓动 / 时长只影响采样结果，可以按 `compileAnimationsOnly`
+ * 原地换掉 `asset.animations`（见 `applyAnimationChanges`），不必重建骨架与 GPU buffer。
+ * 拖关键帧时每帧都改它，走重建分支就是「拖动时画面一顿一闪」。
+ *
+ * 例外：「骨内 FFD」的偏移在编译时被换算成显示空间（见 `normalizeBoneSpaceFfd`），
+ * 而换算所用的 bindpose 逆矩阵只留在编译过程里；热更不会重做这一步，动画里的 FFD 偏移
+ * 就会停在骨内空间（网格被拉飞）。这类文档改动画仍然重建。
  */
 function onlyValuesChanged(before: EditorDocument, after: EditorDocument): boolean {
+  const hotAnimations = !hasBoneSpaceFfd(before) && !hasBoneSpaceFfd(after)
   // 其余顶层字段逐项比较（slots 留到最后：它要逐项跳过颜色，最贵）
   const a = before as unknown as Record<string, unknown>
   const b = after as unknown as Record<string, unknown>
   for (const key of Object.keys(a)) {
     if (key === 'slots') continue
+    if (key === 'animations' && hotAnimations) continue
     if (!deepEqual(a[key], b[key])) return false
   }
   // 多出来的键也算结构变化（正常不会发生，防御一下）
@@ -185,6 +195,23 @@ function onlyValuesChanged(before: EditorDocument, after: EditorDocument): boole
     if (!deepEqual(before.slots[index], after.slots[index], 'color')) return false
   }
   return true
+}
+
+/**
+ * 文档里有没有「骨内 FFD」附件？
+ *
+ * 这类偏移在编译时被换成显示空间（`normalizeBoneSpaceFfd`），换算表不在 bundle 里，
+ * 热更动画无法重做 —— 有它时动画编辑退回重建，保证偏移仍然正确。
+ */
+function hasBoneSpaceFfd(doc: EditorDocument): boolean {
+  for (const skin of doc.skins) {
+    for (const slot of skin.slots) {
+      for (const attachment of slot.attachments) {
+        if (attachment.type === 'mesh' && attachment.ffdInBoneSpace) return true
+      }
+    }
+  }
+  return false
 }
 
 /**
@@ -268,11 +295,18 @@ function writeSlotColor(bundle: RuntimeBundle, index: number, rgba: Rgba4): bool
  *
  * 目前只有插槽颜色（`slots[i].color`）。配合 `needsRebuild` 的判定：只改颜色时运行期原地更新，
  * 省掉「全量重编译 + 销毁重建视图 + 新建玩家」。
+ *
+ * **必须按名字取运行期下标**：编译时插槽会按 `zOrder` 重排（见 `toSlotData`），
+ * 于是 `doc.slots[i]` 与 `asset.slots[i]` 不一定是同一个插槽。用文档下标直接写的话，
+ * 层级树里拖过层序 / 导入数据层序与数组顺序不同时，颜色与透明度会被写到别的插槽上
+ * （表现：改某个插槽的透明度，视口里没变化，另一个插槽反而变了）。
+ * 拖动预览走的是 `applyPreviewSlotColors`（本来就按名字），两条路径口径必须一致。
  */
 export function applyValueChanges(bundle: RuntimeBundle, doc: EditorDocument): void {
-  const count = Math.min(doc.slots.length, bundle.asset.slots.length)
-  for (let index = 0; index < count; index++) {
-    writeSlotColor(bundle, index, hexToRgba(doc.slots[index].color))
+  for (const slot of doc.slots) {
+    const index = bundle.slotIndex[slot.name]
+    if (index === undefined) continue
+    writeSlotColor(bundle, index, hexToRgba(slot.color))
   }
 }
 
@@ -292,6 +326,56 @@ export function applyPreviewSlotColors(bundle: RuntimeBundle, colors: Record<str
 
 function dedupe(list: readonly string[]): string[] {
   return [...new Set(list)]
+}
+
+/**
+ * 动画热更新：只重编译 `doc.animations`，**不重建**骨架 / 视图 / GPU buffer。
+ *
+ * 给「拖关键帧」这类高频编辑用（每次 pointermove 都会换一份文档）。走完整重建的话
+ * 一边拖一边销毁重建 `SkeletonView`，画面就会闪。
+ *
+ * 两个必须的收尾动作：
+ * - `player.play` + `player.time = ...`：`AnimationPlayer.cur` 指着**旧的** `AnimData` 对象，
+ *   只替换数组不重新 play，采样仍然走旧帧（表现为「拖了没反应」）；
+ * - 值没变就提前返回：拖颜色等编辑也会走到这里，避免每次都重编译 + 重设播放器时间。
+ *
+ * 返回是否真的换了动画数据。
+ */
+export function applyAnimationChanges(
+  bundle: RuntimeBundle,
+  doc: EditorDocument,
+  animationName: string | null,
+  time: number
+): boolean {
+  if (deepEqual(bundle.sourceDocument.animations, doc.animations)) return false
+  const { animations } = compileAnimationsOnly(
+    doc,
+    {
+      boneIndex: bundle.boneIndex,
+      slotIndex: bundle.slotIndex,
+      constraintIndex: bundle.constraintIndex
+    },
+    // 约束下标以运行期那份为准（`constraintIndex` 就是按它编的），不用文档顺序重排
+    bundle.asset.constraints,
+    bundle.asset.slots.length
+  )
+  bundle.asset.animations = animations
+
+  const player = bundle.player
+  if (animationName && animations.some((anim) => anim.name === animationName)) {
+    const loop = player.loop
+    const paused = player.paused
+    player.play(animationName, loop)
+    player.time = Math.max(0, time)
+    player.paused = paused
+  } else if (animationName) {
+    // 当前动画被删 / 改名：停播回绑定姿态（与重建分支把 animationName 置空的行为一致）
+    player.stop()
+  } else {
+    // Pose 态没人推进播放器，动画里的约束轨道变了要重新求解一次
+    player.refresh()
+  }
+  return true
 }
 
 /**

@@ -12,6 +12,7 @@ import type { Constraint } from '../model/constraints'
 import type { AnimData } from '../model/animation'
 import type { RuntimeAtlasJson, RuntimeSkeJson, RuntimeSkeNested } from '../codec/runtimeSkeJson'
 import { parseRuntimeAtlas, parseRuntimeSke } from '../codec/runtimeSkeJson'
+import { migrateAssetVisibleTracks } from '../codec/visibleMigration'
 
 export interface LoadedRuntime {
   asset: RuntimeAsset
@@ -216,6 +217,8 @@ export function assetFromJson(ske: RuntimeSkeJson, atlas: RuntimeAtlasJson | nul
       : fallbackSkin
   // 叠加皮肤（编辑器当前皮肤）：与基底皮肤并存，不改 defaultSkinIndex
   asset.defaultSkin = typeof ske.defaultSkin === 'string' ? ske.defaultSkin : ''
+  // 旧 .ske 里可能还留着已移除的「可见性轨道」：并入显示轨道（隐藏 = 显示下标 -1）
+  migrateAssetVisibleTracks(asset)
   return asset
 }
 

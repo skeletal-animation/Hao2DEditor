@@ -173,7 +173,8 @@ export function registerQueryCommands(): void {
     {
       name: 'listSlots',
       title: '列插槽',
-      description: '列出全部插槽，含宿主骨骼、绘制层序、setup pose 显示的附件、以及它的附件名清单',
+      description:
+        '列出全部插槽，含宿主骨骼、绘制层序、setup pose 显示的附件（attachment）、以及它的附件名清单（displays）。visible 是编辑器视口的眼睛开关，不参与导出；setup 里不显示某个插槽看 attachment 是否为空串',
       args: {
         name: { type: 'string', description: '只看某一个（可选）' },
         withDisplays: { type: 'boolean', description: '是否带上附件名清单，默认 true', default: true }
@@ -340,8 +341,7 @@ export function registerQueryCommands(): void {
           slots: anim.slots.map((track) => ({
             slot: track.slot,
             color: track.color.length,
-            display: track.displayIndex.length,
-            visible: track.visible.length
+            display: track.displayIndex.length
           })),
           deforms: anim.deforms.map((track) => ({
             slot: track.slot,
@@ -400,7 +400,6 @@ export function registerQueryCommands(): void {
               attachment: track.displayAttachment[index] ?? '',
               easing: frame.easing
             })),
-            visible: frames(track.visible),
             // 嵌套骨架通道：动画名 + 循环次数 / 偏移 / 倍速（对象型帧，不是 value 数值帧）
             subArmature: (track.subArmature ?? []).map((frame) => ({
               time: frame.time,

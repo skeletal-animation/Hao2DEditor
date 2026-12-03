@@ -99,7 +99,8 @@ POST /batch
   "commands": [
     { "name": "addBone", "args": { "name": "upper_arm", "parent": "root" } },
     { "name": "addBone", "args": { "name": "forearm", "parent": "upper_arm" } },
-    { "name": "addSlot", "args": { "name": "hand_slot", "bone": "forearm", "attachment": "hand" } }
+    { "name": "addSlot", "args": { "name": "hand_slot", "bone": "forearm" } },
+    { "name": "addDisplay", "args": { "slot": "hand_slot", "image": "hand.png" } }
   ]
 }
 ```
@@ -118,6 +119,9 @@ POST /batch
 5. 需要 AI 生成的东西：
    - 外部素材入库：`importImage`（外部图片 base64/dataURL 或本地绝对路径 → 写进工程 `images/` 并登记到图片池）、`splitAtlas`（整页图集拆成碎图）；之后用 `addDisplay` 把图片做成附件
    - 骨骼/插槽/约束 → `addBone` `addSlot` `addConstraint`，附件装配 → `addDisplay`
+   - **setup 里控制插槽显示什么 / 是否显示，一律走 display（附件名）**：显示 → `addDisplay`（或 `setSlotProps {attachment:"附件名"}`），不显示 → `setSlotProps {attachment:""}`。
+     **不要用 `visible`**：那是编辑器视口行首的「眼睛」，只影响编辑时看不看得到，不参与导出，也不该用来做 setup 的显示控制。
+     动画过程中切换 / 隐藏显示内容一律用 `keySlotDisplayFrame`：切到另一个附件传附件名，隐藏传空串 `attachment: ""`
    - 关键帧 → `keyBoneFrame` `keySlotDisplayFrame` `keyDeformFrame`（网格变形帧）…（时间单位是**秒**）
    - 生成网格：**优先** `autoMeshFromImage`（按图片不透明轮廓自动贴合，省顶点）；规则栅格用 `convertToMesh`；蒙皮 → `autoWeightMesh`（按顶点到骨骼距离自动分权重，AI 蒙皮主力）；手工微调 → `setVertexWeight` `bindWeightBone`
    - 网格拓扑编辑 → `redrawMeshBoundary`（按点重绘外边界）/ `connectMeshVertices`（两顶点间自定义布线），坐标用附件局部坐标、顶点用 `getAttachmentVertices` 读到的下标

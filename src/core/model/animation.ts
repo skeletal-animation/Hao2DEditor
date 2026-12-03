@@ -87,11 +87,6 @@ export interface SlotAnim {
   displayIndex: IntKeyframe[]
   /** 与 displayIndex 一一对应的附件名（空串 = 该帧隐藏 / 用下标兜底） */
   displayAttachment: string[]
-  /**
-   * 可见性轨道。
-   * Unity 端 Hao2D 运行时中该轨道未被采样（运行期覆盖优先）；编辑器会实现采样，导出报告需标注差异。
-   */
-  visible: IntKeyframe[]
   /** 子骨架动画控制（仅该插槽挂有 armature display 时有意义） */
   subArmature: SubArmatureKeyframe[]
 }
@@ -221,7 +216,6 @@ export function lastKeyframeTime(anim: AnimData): number {
   for (const track of anim.slots) {
     consider(track.color)
     consider(track.displayIndex)
-    consider(track.visible)
     if (track.subArmature) consider(track.subArmature)
   }
   for (const track of anim.deforms) consider(track.frames)
@@ -281,7 +275,7 @@ export function emptyBoneAnim(boneIndex: number): BoneAnim {
 }
 
 export function emptySlotAnim(slotIndex: number): SlotAnim {
-  return { slotIndex, color: [], displayIndex: [], displayAttachment: [], visible: [], subArmature: [] }
+  return { slotIndex, color: [], displayIndex: [], displayAttachment: [], subArmature: [] }
 }
 
 export function emptySubArmatureKeyframe(

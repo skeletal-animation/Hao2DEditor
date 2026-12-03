@@ -106,6 +106,9 @@ export interface SlotData {
    * 眼睛只改文档里的 AuthoringSlot.visible，编译产物必须把它带下来 —— 否则骨架
    * 无从得知「setup 时这根插槽是隐藏的」，切回 setup / Pose 或换肤后又显示出来
    * （Spine / DragonBones 没有插槽级可见性概念，导入器恒填 true）。
+   *
+   * **导出**时这一状态会被统一按可见处理（眼睛只是编辑器状态，见
+   * `exportService.ignoreEditorHiddenSlots`）：预览与成片都不能缺件。
    */
   visible: boolean
 }

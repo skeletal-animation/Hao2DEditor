@@ -16,6 +16,7 @@ import {
   PersonStanding,
   Lock,
   Maximize2,
+  Pencil,
   Pentagon,
   Plus,
   Route,
@@ -58,6 +59,8 @@ import { createAuthoringBone, createAuthoringSlot, rootBoneName } from '@core/mo
 import {
   addArmatureDisplay,
   addImageDisplay,
+  applyRename,
+  checkRename,
   createRegionFromImage,
   deleteAttachment,
   deleteConstraint,
@@ -67,6 +70,7 @@ import {
   toggleSlotDisplay,
   unlinkLinkedMesh
 } from '@editor/commands/authoringCommands'
+import type { RenameKind } from '@editor/commands/authoringCommands'
 import LinkedMeshDialog from '@ui/widgets/LinkedMeshDialog'
 import ConfirmDialog from '@ui/widgets/ConfirmDialog'
 import { checkNestDrop } from '@core/nesting/nest'
@@ -134,6 +138,13 @@ interface TreeRowProps {
   onSelect: (event: React.MouseEvent) => void
   onDelete?: () => void
   onContextMenu?: (event: React.MouseEvent) => void
+  /** 重命名中：把名字换成输入框（确认 / 取消由父组件收尾） */
+  rename?: {
+    initial: string
+    /** 返回 true = 已接受（或无需修改）；false = 校验失败，输入框继续开着 */
+    onCommit: (next: string, keepEditing: boolean) => boolean
+    onCancel: () => void
+  }
   /** 接收资源面板拖来的图片（可多选成组；插槽行用它追加 display） */
   onDropImage?: (imageNames: string[]) => void
   /** 该行归属的插槽名：既用于兜底判定「拖到插槽下面」，也让 display 行归到宿主插槽 */
@@ -205,6 +216,55 @@ function dropPositionOf(
   return 'inside'
 }
 
+/**
+ * 层级树里的就地重命名输入框。
+ *
+ * 失焦 = 提交并关闭；回车 = 提交，若父组件校验失败（重名 / 空名）则继续编辑；
+ * Esc = 放弃。`finished` 防止「回车成功后组件卸载又触发一次 blur」造成二次提交。
+ */
+function InlineRename({
+  initial,
+  onCommit,
+  onCancel
+}: {
+  initial: string
+  onCommit: (next: string, keepEditing: boolean) => boolean
+  onCancel: () => void
+}) {
+  const [text, setText] = useState(initial)
+  const finished = useRef(false)
+  return (
+    <input
+      autoFocus
+      value={text}
+      title={t('输入新名字，回车确认 / Esc 取消')}
+      className="h-[18px] min-w-0 flex-1 rounded-[3px] border border-accent bg-ink-800 px-1 text-panel text-content-hi outline-none"
+      onFocus={(event) => event.currentTarget.select()}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => {
+        if (finished.current) return
+        finished.current = true
+        onCommit(text, false)
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          if (finished.current) return
+          if (onCommit(text, true)) finished.current = true
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          finished.current = true
+          onCancel()
+        }
+      }}
+    />
+  )
+}
+
 function TreeRow({
   depth,
   label,
@@ -223,6 +283,7 @@ function TreeRow({
   onSelect,
   onDelete,
   onContextMenu,
+  rename,
   onDropImage,
   dataSlot,
   dataAttachment,
@@ -276,7 +337,7 @@ function TreeRow({
         nodeHint === 'below' ? 'shadow-[inset_0_-2px_0_0_rgba(34,211,238,0.9)]' : '',
         // 定位高亮：整行闪一下橙色底（见 .hao-reveal-flash），动画结束后再接管回本行样式
         flashKey ? 'hao-reveal-flash' : '',
-        dragPayload ? 'cursor-grab active:cursor-grabbing' : ''
+        dragPayload && !rename ? 'cursor-grab active:cursor-grabbing' : ''
       ].join(' ')}
       title={title}
       data-slot={dataSlot}
@@ -288,16 +349,16 @@ function TreeRow({
       onDoubleClick={
         focus
           ? (event) => {
-              // 双击行内按钮（展开箭头 / 锁 / 删除）是在操作那个按钮，不聚焦视口
-              if ((event.target as HTMLElement).closest('button')) return
+              // 双击行内按钮 / 重命名输入框是在操作它们，不聚焦视口
+              if ((event.target as HTMLElement).closest('button, input')) return
               focusNode(useProjectStore.getState().document, focus)
             }
           : undefined
       }
       onContextMenu={onContextMenu}
-      draggable={dragPayload ? true : undefined}
+      draggable={dragPayload && !rename ? true : undefined}
       onDragStart={
-        dragPayload
+        dragPayload && !rename
           ? (event) => {
               activeTreeDrag = dragPayload
               setTreeDragData(event.dataTransfer, dragPayload)
@@ -473,10 +534,14 @@ function TreeRow({
           <span className="flex h-[14px] w-[14px] shrink-0 items-center justify-center text-content-lo">{icon}</span>
         )}
         {/* 定位时整行一起闪（见行 className），文字白不白跟着行走，这里不再单独处理 */}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {rename ? (
+          <InlineRename initial={rename.initial} onCommit={rename.onCommit} onCancel={rename.onCancel} />
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        )}
         {meta ? <span className="shrink-0 font-mono text-3xs text-content-lo">{meta}</span> : null}
         {trailing}
-        {onDelete ? (
+        {onDelete && !rename ? (
           <button
             type="button"
             title={t('删除')}
@@ -716,7 +781,7 @@ function slotRowTitle(slot: TreeSlot, displayCount: number, showing: string): st
     t('挂载于：{0}', slot.bone || t('根层')),
     t('绘制层序 {0}（越小越先绘制）· display {1} 个', [slot.zOrder, displayCount])
   ]
-  if (!slot.visible) lines.push(t('已隐藏：视口与导出都不绘制它（点行首眼睛恢复）'))
+  if (!slot.visible) lines.push(t('已隐藏：仅视口不绘制（导出与预览仍会显示，点行首眼睛恢复）'))
   else if (showing) lines.push(t('当前显示：{0}', showing))
   else if (displayCount > 0) lines.push(t('当前一个 display 都不显示（点 display 行的小图标显示它）'))
   if (slot.locked) lines.push(t('已锁定：视口里点不中它（层级树里照常可操作）'))
@@ -1473,7 +1538,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
 
   /** 右键菜单：记录点击位置与目标对象 */
   const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget } | null>(null)
-  /** display 行自己的右键菜单（Animate 态：从当前时间开始显示它；Pose 态：链接网格操作） */
+  /** display 行自己的右键菜单（两种模式都可重命名；Animate 另给显示关键帧，Pose 网格类另给链接操作） */
   const [displayMenu, setDisplayMenu] = useState<{
     x: number
     y: number
@@ -1488,6 +1553,80 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
   } | null>(null)
   /** 解链确认（复制几何后与源网格断开） */
   const [unlinkTarget, setUnlinkTarget] = useState<{ slot: string; attachment: string } | null>(null)
+  /** 正在就地重命名的节点；root 不提供入口（见 canRename） */
+  const [renaming, setRenaming] = useState<{ kind: RenameKind; name: string; slot?: string } | null>(null)
+
+  /**
+   * 提交重命名。空名 / 原名视为取消；重名交给 checkRename 拦下，不产生撤销记录。
+   * 回车时校验失败保持输入框打开（keepEditing），失焦时则关闭，避免留下无法退出的输入框。
+   */
+  const commitRename = (nextRaw: string, keepEditing = false): boolean => {
+    const pending = renaming
+    if (!pending) return true
+    const next = nextRaw.trim()
+    if (!next || next === pending.name) {
+      setRenaming(null)
+      return true
+    }
+    // 层级根骨骼不提供改名入口；这里再兜一层，防止后续新增入口绕过
+    if (pending.kind === 'bone' && pending.name === rootName) {
+      setRenaming(null)
+      return true
+    }
+    const target = { kind: pending.kind, slot: pending.slot }
+    const error = checkRename(document, target, pending.name, next)
+    if (error) {
+      onStatus?.(error)
+      if (!keepEditing) setRenaming(null)
+      return false
+    }
+    setRenaming(null)
+    const label =
+      pending.kind === 'bone'
+        ? t('骨骼')
+        : pending.kind === 'slot'
+          ? t('插槽')
+          : pending.kind === 'attachment'
+            ? t('附件')
+            : t('约束')
+    update(t('重命名{0}', label), (draft) => {
+      applyRename(draft, target, pending.name, next)
+    })
+    // 选中态跟着新名字走，属性面板 / 视口不会在改名后失去对象
+    if (pending.kind === 'bone') selection.selectBone(next)
+    else if (pending.kind === 'slot') selection.selectSlot(next)
+    else if (pending.kind === 'constraint') selection.selectConstraint(next)
+    else if (pending.slot) selection.selectAttachment(pending.slot, next)
+    onStatus?.(t('「{0}」已重命名为「{1}」', [pending.name, next]))
+    return true
+  }
+
+  /** 非 root 节点才能重命名（层级根骨骼是唯一例外） */
+  const canRename = (target: MenuTarget): target is MenuTarget & { kind: RenameKind } =>
+    target.kind !== 'root' && !(target.kind === 'bone' && target.name === rootName)
+
+  const renameItem = (target: MenuTarget): ContextMenuItem => ({
+    key: 'rename',
+    label: t('重命名'),
+    hint: t('输入新名字，回车确认 / Esc 取消'),
+    icon: <Pencil size={12} />,
+    onSelect: () => setRenaming({ kind: target.kind as RenameKind, name: target.name })
+  })
+
+  const displayRenameItem = (slot: string, attachment: string): ContextMenuItem => ({
+    key: 'rename-display',
+    label: t('重命名'),
+    hint: t('输入新名字，回车确认 / Esc 取消'),
+    icon: <Pencil size={12} />,
+    onSelect: () => setRenaming({ kind: 'attachment', name: attachment, slot })
+  })
+
+  /** 当前行正在重命名时，给 TreeRow 的输入框配置 */
+  const renameFor = (kind: RenameKind, name: string, slot?: string) => {
+    if (!renaming || renaming.kind !== kind || renaming.name !== name) return undefined
+    if (kind === 'attachment' && renaming.slot !== slot) return undefined
+    return { initial: name, onCommit: commitRename, onCancel: () => setRenaming(null) }
+  }
 
   const openMenu = (event: React.MouseEvent, target: MenuTarget): void => {
     event.preventDefault()
@@ -1650,6 +1789,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
           items.push({ key: `sep-hc-${constraint.name}`, label: '', separator: true }, ...constraintItems)
         }
       }
+      if (canRename(target)) items.push({ key: 'sep-rename', label: '', separator: true }, renameItem(target))
       return items
     }
     if (target.kind === 'slot') {
@@ -1657,17 +1797,17 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
       const channel = (name: string): KeyframeTarget[] => [
         { kind: 'slot', target: slot, attachment: '', channel: name }
       ]
-      return [
+      const items: ContextMenuItem[] = [
         keyframeItem('k-display', t('显示关键帧'), `${slot} · ${t('显示')}`, channel('display')),
         keyframeItem('k-color', t('颜色关键帧'), `${slot} · ${t('颜色')}`, channel('color')),
-        keyframeItem('k-visible', t('可见性关键帧'), `${slot} · ${t('可见性')}`, channel('visible')),
         { key: 'sep-k', label: '', separator: true },
         keyframeItem('k-all', t('全部通道关键帧'), slot, [
           ...channel('display'),
-          ...channel('color'),
-          ...channel('visible')
+          ...channel('color')
         ])
       ]
+      if (canRename(target)) items.push({ key: 'sep-rename', label: '', separator: true }, renameItem(target))
+      return items
     }
     if (target.kind === 'constraint') {
       /*
@@ -1677,7 +1817,10 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
        * 这里不给入口的话权重动画就只能手改工程文件。物理约束没有可做动画的参数（只保留数据、
        * 不参与求解），菜单仍只留「删除」。
        */
-      return constraintKeyframeItems(target.name, true)
+      const items = constraintKeyframeItems(target.name, false)
+      if (items.length > 0) items.push({ key: 'sep-rename', label: '', separator: true })
+      items.push(renameItem(target), { key: 'sep-delete', label: '', separator: true }, deleteItem(target))
+      return items
     }
     return []
   }
@@ -1685,8 +1828,14 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
   const menuItems = (target: MenuTarget): ContextMenuItem[] => {
     // Animate 态：菜单换成打关键帧（绑定类操作属于 setup，见上面的说明）
     if (useModeStore.getState().mode === 'animate') return keyframeMenuItems(target)
-    // 约束行：整条菜单只有「删除」（参数在检查器里改，「添加骨骼 / 插槽」对它也没有意义）
-    if (target.kind === 'constraint') return [deleteItem(target)]
+    // 约束行：只给重命名 / 删除（参数在检查器里改，「添加骨骼 / 插槽」对它也没有意义）
+    if (target.kind === 'constraint') {
+      return [
+        renameItem(target),
+        { key: 'sep-constraint', label: '', separator: true },
+        deleteItem(target)
+      ]
+    }
     const host = target.kind === 'bone' ? target.name : target.bone
     const where =
       target.kind === 'bone'
@@ -1761,7 +1910,9 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
         : [])
     ]
     if (target.kind !== 'root') {
-      items.push({ key: 'sep2', label: '', separator: true }, deleteItem(target))
+      items.push({ key: 'sep2', label: '', separator: true })
+      if (canRename(target)) items.push(renameItem(target))
+      items.push(deleteItem(target))
     }
     return items
   }
@@ -1771,7 +1922,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
     document.skins.find((item) => item.name === 'default')?.name ?? document.skins[0]?.name ?? ''
 
   /**
-   * display 行的 **Pose 态**菜单：链接网格的「建 / 改源 / 解链」。
+   * display 行的 **Pose 态**菜单：重命名 + 链接网格的「建 / 改源 / 解链」。
    *
    * 放在 display 行而不是插槽行：「从这一条派生」是最常见的用法（换装时给某个部件换图），
    * 直接把当前附件预填成源网格，少一次选择。
@@ -1779,10 +1930,11 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
   const displayMenuItems = (slot: string, attachmentName: string): ContextMenuItem[] => {
     const skinName = selection.skin || document.editorMeta.activeSkin
     const attachment = resolveAttachment(document, slot, attachmentName, skinName)
-    const items: ContextMenuItem[] = []
+    const items: ContextMenuItem[] = [displayRenameItem(slot, attachmentName)]
+    const meshItems: ContextMenuItem[] = []
     // 「以这一条为源」只对网格成立：链接网格的几何本身也是借来的（链式）不允许
     if (attachment?.type === 'mesh') {
-      items.push({
+      meshItems.push({
         key: 'linked-mesh-new',
         label: t('新建链接网格…'),
         hint: t('以「{0}」的几何为源，只换这一条自己的贴图', attachmentName),
@@ -1791,7 +1943,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
       })
     }
     if (attachment?.type === 'linkedmesh') {
-      items.push(
+      meshItems.push(
         {
           key: 'linked-mesh-source',
           label: t('改源网格…'),
@@ -1818,6 +1970,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
         }
       )
     }
+    if (meshItems.length > 0) items.push({ key: 'sep-display', label: '', separator: true }, ...meshItems)
     return items
   }
 
@@ -1915,6 +2068,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
       <TreeRow
         key={`bone:${bone.name}`}
         dataBone={bone.name}
+        rename={renameFor('bone', bone.name)}
         // 必须连 kind 一起比：display / 插槽定位也是按 name 记的，同名骨骼不能跟着闪
         flashKey={flash?.kind === 'bone' && flash.name === bone.name ? flash.nonce : 0}
         dragPayload={{ kind: 'bone', name: bone.name }}
@@ -2066,6 +2220,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
         dataSlot={slot.name}
         // 选中附件（视口 / 检查器）时按「插槽 + 附件」定位到这一行（同名附件可能出现在多个插槽）
         dataAttachment={attachment.name}
+        rename={renameFor('attachment', attachment.name, slot.name)}
         flashKey={
           flash?.kind === 'display' && flash.name === attachment.name && flash.slot === slot.name ? flash.nonce : 0
         }
@@ -2083,9 +2238,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
         }}
         // Animate 态：从当前时间点开始显示它（打显示关键帧）；Pose 态：链接网格的建 / 改源 / 解链
         onContextMenu={(event) => {
-          // Pose 态只有网格类附件有菜单（贴图 / 包围盒 / 遮罩这一层没有可做的事，不弹空框）
-          const animating = useModeStore.getState().mode === 'animate'
-          if (!animating && attachment.type !== 'mesh' && attachment.type !== 'linkedmesh') return
+          // 所有 display 行都有「重命名」；网格类另给链接网格操作（见 displayMenuItems）
           event.preventDefault()
           event.stopPropagation()
           setDisplayMenu({
@@ -2125,6 +2278,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
     rows.push(
       <TreeRow
         key={`slot:${slot.name}`}
+        rename={renameFor('slot', slot.name)}
         dragPayload={{ kind: 'slot', name: slot.name }}
         onDropNode={(payload, position) => handleNodeDrop(payload, { kind: 'slot', name: slot.name }, position)}
         depth={depth}
@@ -2182,6 +2336,7 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
       key={`constraint:${constraint.name}`}
       depth={depth}
       label={constraint.name}
+      rename={renameFor('constraint', constraint.name)}
       title={constraintRowTitle(constraint)}
       // 多选（视口框选 / Shift 点击）时集合里有的行全部高亮
       active={selection.kind === 'constraint' && selection.constraints.includes(constraint.name)}
@@ -2508,7 +2663,9 @@ export default function HierarchyTree({ onStatus }: HierarchyTreeProps) {
                       const result = keySlotDisplayNow(displayMenu.slot, '')
                       onStatus?.(result.message)
                     }
-                  }
+                  },
+                  { key: 'sep-display-rename', label: '', separator: true },
+                  displayRenameItem(displayMenu.slot, displayMenu.attachment)
                 ]
               : displayMenuItems(displayMenu.slot, displayMenu.attachment)
           }

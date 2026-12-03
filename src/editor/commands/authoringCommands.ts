@@ -2814,8 +2814,13 @@ export function checkRename(
       case 'slot':
         return doc.slots.some((item) => item.name === name)
       case 'attachment': {
-        const skinSlot = doc.skins.find((skin) => skin.slots.some((item) => item.slot === target.slot))
-        return !!skinSlot?.slots.find((item) => item.slot === target.slot)?.attachments.some((item) => item.name === name)
+        // 只检查「确实含有旧名字」的皮肤：附件名按皮肤各自维护，别的皮肤有同名不算冲突；
+        // 但同一个皮肤里已经有目标名 = 改名后会撞车，必须拦下。
+        return doc.skins.some((skin) => {
+          const skinSlot = findSkinSlot(skin, target.slot ?? '')
+          if (!skinSlot?.attachments.some((item) => item.name === oldName)) return false
+          return skinSlot.attachments.some((item) => item.name === name)
+        })
       }
       case 'constraint':
         return doc.constraints.some((item) => item.name === name)
@@ -2985,9 +2990,8 @@ export function applyRename(
     }
     case 'attachment': {
       if (!target.slot) return false
-      const skinSlot = doc.skins.find((skin) => skin.slots.some((item) => item.slot === target.slot))
-      const attachment = skinSlot?.slots.find((item) => item.slot === target.slot)?.attachments.find((item) => item.name === oldName)
-      if (!attachment) return false
+      // 附件可能只存在于非默认皮肤：跨皮肤找旧名字，找不到才拒绝
+      if (!findAttachment(doc, target.slot, oldName)) return false
       renameAttachmentRefs(doc, target.slot, oldName, next)
       return true
     }

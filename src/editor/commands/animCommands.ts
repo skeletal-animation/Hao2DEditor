@@ -8,7 +8,6 @@ import {
   keySlotColorFrame,
   keySlotDisplayFrame,
   keySlotSubArmatureFrame,
-  keySlotVisibleFrame,
   moveKeyframe,
   removeBoneFrame,
   removeDeformFrame,
@@ -27,7 +26,7 @@ import { t } from '@i18n'
  */
 
 const BONE_CHANNELS = ['translate', 'rotate', 'scale', 'shear'] as const
-const SLOT_CHANNELS = ['display', 'color', 'visible', 'subArmature'] as const
+const SLOT_CHANNELS = ['display', 'color', 'subArmature'] as const
 const KEY_KINDS = ['bone', 'slot', 'deform', 'drawOrder'] as const
 
 type BoneChannelName = (typeof BONE_CHANNELS)[number]
@@ -54,7 +53,7 @@ function targetArgs() {
     attachment: { type: 'string' as const, description: 'kind=deform 时的附件名' },
     channel: {
       type: 'string' as const,
-      description: '通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/visible/subArmature',
+      description: '通道：bone 用 translate/rotate/scale/shear，slot 用 display/color/subArmature',
       required: true
     }
   }
@@ -240,36 +239,6 @@ export function registerAnimCommands(): void {
         result,
         `插槽 ${result.slot} 在 ${result.time} 秒起让子骨架播「${result.clip || 'setup 姿态'}」` +
           `（次数 ${result.playTimes}、偏移 ${result.offset}s、倍速 ${result.speed}）`
-      )
-    }
-  )
-
-  defineWrite(
-    {
-      name: 'keySlotVisibleFrame',
-      title: '打显隐帧',
-      description: '打一帧插槽的显示 / 隐藏',
-      args: {
-        animation: { type: 'string', description: '动画名；不传则用当前编辑动画' },
-        slot: { type: 'string', description: '插槽名', required: true },
-        time: { type: 'number', description: '时间点（秒）', required: true },
-        visible: { type: 'boolean', description: '是否可见', required: true }
-      },
-      returns: '{ animation, slot, time, visible }'
-    },
-    (draft, args) => {
-      if (typeof args.visible !== 'boolean') throw new Error(t('缺少参数 visible（true / false）'))
-      const result = keySlotVisibleFrame(draft, {
-        animation: optText(args, 'animation'),
-        slot: need(args, 'slot'),
-        time: needNum(args, 'time'),
-        visible: args.visible
-      })
-      return changed(
-        result,
-        result.visible
-          ? t('插槽 {0} 在 {1} 秒起显示', [result.slot, result.time])
-          : t('插槽 {0} 在 {1} 秒起隐藏', [result.slot, result.time])
       )
     }
   )

@@ -3,8 +3,9 @@ import { AttachmentType } from '../model/types'
 import type { AttachmentData, VertexWeight } from '../model/types'
 import type { RuntimeAsset } from '../model/asset'
 import { setupPoseOf } from '../model/setup'
-import type { AnimData, ConstraintAnim } from '../model/animation'
+import type { AnimData, ConstraintAnim, IntKeyframe } from '../model/animation'
 import { emptyConstraintAnim, emptyFloatKeyframe } from '../model/animation'
+import { migrateVisibleTrack, setupDisplayFor } from './visibleMigration'
 import type { Constraint } from '../model/constraints'
 import { rgbaToHex } from '../util/color'
 import type {
@@ -182,14 +183,26 @@ function decompileAnim(anim: AnimData, asset: RuntimeAsset, constraints: Constra
       scale: track.scale,
       shear: track.shear
     })),
-    slots: anim.slots.map((track) => ({
-      slot: slotName(track.slotIndex),
-      color: track.color,
-      displayIndex: track.displayIndex,
-      displayAttachment: track.displayAttachment,
-      visible: track.visible,
-      subArmature: track.subArmature ?? []
-    })),
+    slots: anim.slots.map((track) => {
+      /*
+       * 老 `.ske` 里可能还留着可见性轨道（模型已移除）：并入显示轨道后再丢弃。
+       * `.hao2d` 读取端已经迁移过一次，这里读到的 `visible` 通常是 undefined。
+       */
+      const legacy = (track as unknown as { visible?: IntKeyframe[] }).visible ?? []
+      const migrated = migrateVisibleTrack(
+        track.displayIndex,
+        track.displayAttachment,
+        legacy,
+        setupDisplayFor(asset.slots[track.slotIndex], asset.skins, asset.defaultSkinIndex, asset.defaultSkin)
+      )
+      return {
+        slot: slotName(track.slotIndex),
+        color: track.color,
+        displayIndex: migrated?.displayIndex ?? track.displayIndex,
+        displayAttachment: migrated?.displayAttachment ?? track.displayAttachment,
+        subArmature: track.subArmature ?? []
+      }
+    }),
     deforms: anim.deforms.map((track) => ({
       slot: slotName(track.slotIndex),
       attachment: track.attachmentName,

@@ -349,6 +349,17 @@ export interface RuntimeExportPlan {
 }
 
 /**
+ * 层级树的「眼睛」只是**编辑器状态**（编辑时临时不画，方便看别处），不是作品内容：
+ * 导出时把所有插槽按可见处理，否则游戏里会缺件、导出预览也会缺件。
+ *
+ * 真正的隐藏走「可见性」关键帧（动画轨道），那部分不受影响；`.hao2d` 二进制本来就不带
+ * 这个状态（Unity 侧一直全显示），这里统一之后各格式与预览口径一致。
+ */
+function ignoreEditorHiddenSlots(asset: RuntimeAsset): void {
+  for (const slot of asset.slots) slot.visible = true
+}
+
+/**
  * 导出前的准备：**逐个骨架**编译 → 合并图集打包 → 逐个重映射 UV。**不写任何文件**。
  *
  * 图集只有一份（名称取项目名），里面装哪些图由 `atlasScope` 决定：
@@ -377,6 +388,8 @@ export function prepareRuntimeExport(options: RuntimeExportOptions): RuntimeExpo
   for (const index of selected) {
     const doc = list[index]
     const compiled = compileDocument(doc)
+    // 眼睛只是编辑器状态：导出按可见处理（预览与产物同源，这里改了预览也跟着显示）
+    ignoreEditorHiddenSlots(compiled.asset)
     // 多骨架时给告警带上骨架名，否则看不出说的是哪一套
     for (const warning of compiled.warnings) {
       warnings.push(selected.length > 1 ? `[${doc.armatureName}] ${warning}` : warning)
@@ -418,6 +431,8 @@ export function prepareRuntimeExport(options: RuntimeExportOptions): RuntimeExpo
           }
           const doc = list[index]
           const compiled = compileDocument(doc)
+          // 嵌套进来的子骨架同样是导出产物：眼睛的隐藏也不带出去
+          ignoreEditorHiddenSlots(compiled.asset)
           for (const warning of compiled.warnings) warnings.push(`[${doc.armatureName}] ${warning}`)
           let name = sanitize(stripExtension(doc.armatureName) || `skeleton-${index + 1}`) || `skeleton-${index + 1}`
           while (usedNames.has(name)) name = `${name}_2`

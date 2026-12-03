@@ -536,10 +536,18 @@ export default function TimelinePanel({ onStatus = () => undefined }: TimelinePa
             useProjectStore.getState().updateSilent((draft) => {
               setKeysTimes(draft, name, entries)
             })
-            // 播放头跟着被拖的帧走：视口实时显示这个时机下的姿态，便于对帧
+            /*
+             * 播放头跟着被拖的帧走：视口实时显示这个时机下的姿态，便于对帧。
+             *
+             * 夹取上限必须用**写入后**的时长：`duration` 是这次渲染算出来的（写入前的文档），
+             * 把帧往后拖时它还是旧值，播放头会被卡在旧末尾 —— 每 move 一次都落后一帧，
+             * 视口在「新时间」与「旧时间」之间来回跳，看起来就是拖关键帧时画面在闪。
+             */
             const anchor = entries[0]?.time
             if (anchor !== undefined) {
-              timeline.setTime(Math.max(0, Math.min(duration, anchor)))
+              const next = useProjectStore.getState().document
+              const limit = animationDuration(next, name)
+              timeline.setTime(Math.max(0, Math.min(limit, anchor)))
             }
           }}
           onBeginDrag={() => {

@@ -524,8 +524,6 @@ export class AnimationPlayer {
       }
       const display = sampleInt(track.displayIndex, time)
       if (display) buf.displayIndex[s] = this.resolveDisplay(s, track, display.value, display.index)
-      const visible = sampleInt(track.visible, time)
-      if (visible) buf.visible[s] = visible.value > 0 ? 1 : 0
     }
 
     const orderIndex = sampleDrawOrderIndex(anim.drawOrder, time)

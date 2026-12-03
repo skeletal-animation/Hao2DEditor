@@ -39,7 +39,7 @@ export function ensureBoneAnim(anim: AuthoringAnimData, bone: string): Authoring
 export function ensureSlotAnim(anim: AuthoringAnimData, slot: string): AuthoringSlotAnim {
   let track = anim.slots.find((item) => item.slot === slot)
   if (!track) {
-    track = { slot, color: [], displayIndex: [], displayAttachment: [], visible: [], subArmature: [] }
+    track = { slot, color: [], displayIndex: [], displayAttachment: [], subArmature: [] }
     anim.slots.push(track)
   }
   return track
@@ -298,11 +298,6 @@ export function keySlotSubArmature(
   )
 }
 
-export function keySlotVisible(anim: AuthoringAnimData, slot: string, time: number, visible: boolean): void {
-  const track = ensureSlotAnim(anim, slot)
-  upsertKeyframe(track.visible, { time, value: visible ? 1 : 0, easing: 1, curve: null })
-}
-
 /** 写入 FFD：offsets 为满顶点长度的 [x0,y0,x1,y1,...]；`skin` 见 deformSkinTag */
 export function keyDeform(
   anim: AuthoringAnimData,
@@ -340,7 +335,6 @@ export function pruneEmptyTracks(anim: AuthoringAnimData): void {
     (track) =>
       track.color.length > 0 ||
       track.displayIndex.length > 0 ||
-      track.visible.length > 0 ||
       (track.subArmature?.length ?? 0) > 0
   )
   anim.deforms = anim.deforms.filter((track) => track.frames.length > 0)

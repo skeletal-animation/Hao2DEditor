@@ -49,7 +49,6 @@ const CHANNEL_LABEL: Record<string, string> = {
   // 与时间轴的行内标签同一口径（`SLOT_CHANNELS` 里就是「显示」）
   display: '显示',
   displayIndex: '显示',
-  visible: '可见性',
   order: '绘制顺序',
   offsets: 'FFD 偏移',
   mix: '权重',

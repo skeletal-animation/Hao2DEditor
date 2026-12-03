@@ -431,7 +431,6 @@ function compileAnimations(
       color: track.color,
       displayIndex: track.displayIndex,
       displayAttachment: track.displayAttachment,
-      visible: track.visible,
       // 子骨架控制帧：深拷贝 + 按时间排序（作者态的顺序由编辑操作维护，编译期不信任它）
       subArmature: (track.subArmature ?? [])
         .map((frame) => ({ ...frame }))
@@ -657,6 +656,51 @@ export function compileDocument(doc: EditorDocument): CompileResult {
     slotIndex,
     constraintIndex
   }
+}
+
+/**
+ * 只重编译**动画数据**（关键帧 / 缓动 / 时长 / 事件），骨骼 / 插槽 / 附件 / 皮肤沿用上一次编译的索引。
+ *
+ * 给「拖关键帧」这类高频编辑用：动画数据是运行期的一部分，但**不需要重建 Skeleton 与视图**。
+ * 完整 `compileDocument` + 销毁重建 `SkeletonView` 会把 GPU buffer 全部重来一遍，拖动时每个
+ * pointermove 一次，画面就是顿 + 闪。调用方必须先确认结构没变（索引仍对得上），
+ * 见 `RuntimeBundle` 里那份 `boneIndex / slotIndex / constraintIndex`。
+ */
+export function compileAnimationsOnly(
+  doc: EditorDocument,
+  indices: {
+    boneIndex: Record<string, number>
+    slotIndex: Record<string, number>
+    constraintIndex: Record<string, number>
+  },
+  constraints: Constraint[],
+  /** 实际插槽数量（不能用 slotIndex 的 key 数：重名插槽会被覆盖，数量会偏小） */
+  slotCount: number
+): { animations: AnimData[]; warnings: string[] } {
+  const warnings: string[] = []
+  const boneIndex = new Map(Object.entries(indices.boneIndex))
+  const ikIndices = constraints
+    .map((constraint, i) => ({ constraint, i }))
+    .filter((entry) => entry.constraint.type === 'ik')
+    .map((entry) => entry.i)
+  const physicsIndices = constraints
+    .map((constraint, i) => ({ constraint, i }))
+    .filter((entry) => entry.constraint.type === 'physics')
+    .map((entry) => entry.i)
+  const animations = doc.animations.map((anim) =>
+    compileAnimations(
+      anim,
+      boneIndex,
+      indices.slotIndex,
+      slotCount,
+      indices.constraintIndex,
+      constraints,
+      ikIndices,
+      physicsIndices,
+      warnings
+    )
+  )
+  return { animations, warnings }
 }
 
 /**

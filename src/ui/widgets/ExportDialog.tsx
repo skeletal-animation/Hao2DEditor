@@ -686,10 +686,13 @@ export default function ExportDialog({ mode, onClose, onStatus }: ExportDialogPr
                 type="range"
                 min={0.1}
                 max={1}
-                step={0.05}
+                // 1% 一格：5% 的粒度太粗，想微调（比如 33% 压到更少页数）时只能跳着走
+                step={0.01}
                 value={scale}
                 className="h-[14px] w-[150px] cursor-pointer accent-cyan-400"
-                onChange={(event) => setScale(Number(event.target.value))}
+                // 量化到两位小数：range 的 value 是浮点串（0.35000000000000003），
+                // 直接存会让页尺寸换算带上尾差
+                onChange={(event) => setScale(Math.round(Number(event.target.value) * 100) / 100)}
               />
               <span className="w-[38px] shrink-0 text-panel text-content-hi">{Math.round(scale * 100)}%</span>
               <div className="flex items-center gap-1">

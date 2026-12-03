@@ -548,8 +548,8 @@ export const en: Record<string, string> = {
   '根层': 'root level',
   '绘制层序 {0}（越小越先绘制）· display {1} 个':
     'Draw order {0} (smaller draws first) · {1} display(s)',
-  '已隐藏：视口与导出都不绘制它（点行首眼睛恢复）':
-    'Hidden: not drawn in the viewport or on export (click the eye at the row start to restore)',
+  '已隐藏：仅视口不绘制（导出与预览仍会显示，点行首眼睛恢复）':
+    'Hidden: skipped in the viewport only (export and previews still show it; click the eye at the row start to restore)',
   '当前显示：{0}': 'Currently showing: {0}',
   '当前一个 display 都不显示（点 display 行的小图标显示它）':
     'No display is currently shown (click the icon on a display row to show it)',
@@ -602,7 +602,6 @@ export const en: Record<string, string> = {
   '全部通道关键帧': 'Keyframe all channels',
   '显示关键帧': 'Display keyframe',
   '颜色关键帧': 'Color keyframe',
-  '可见性关键帧': 'Visibility keyframe',
   '显示': 'Display',
   '颜色': 'Color',
   '可见性': 'Visibility',
@@ -1461,7 +1460,8 @@ export const en: Record<string, string> = {
   '存在「加权网格 + 骨内 FFD」的组合：Unity 端 Hao2D 运行时会跳过该 FFD，编辑器会正常应用': 'Found weighted meshes combined with in-bone FFD: the Unity-side Hao2D runtime skips that FFD, while the editor applies it',
   '动画包含非 IK 约束的关键帧轨道，这些轨道无法写入 .hao2d': 'Some animations have keyframe tracks for non-IK constraints; those tracks cannot be written to .hao2d',
   '约束关键帧会写入 iks 段（仅 mix 生效），其余约束参数不会被导出': 'Constraint keyframes are written to the iks section (only mix takes effect); other constraint parameters are not exported',
-  '存在插槽可见性轨道：Unity 端 Hao2D 运行时不采样该轨道（编辑器会采样）': 'Found slot visibility tracks: the Unity-side Hao2D runtime does not sample them (the editor does)',
+  '动画「{0}」的可见性轨道已迁移为显示轨道（插槽：{1}）':
+    'Visibility tracks of animation "{0}" were migrated to display tracks (slots: {1})',
   '图集页「{0}」缺少尺寸信息，按 1×1 记录（原图仍然整页复制）': 'Atlas page "{0}" has no size info; recorded as 1×1 (the source image is still copied whole)',
   '图片「{0}」缺少尺寸信息，导出时按 1×1 占位处理': 'Image "{0}" has no size info; exported as a 1×1 placeholder',
   '{0} 张已经是图集的页按原图复制，不参与「缩放」': '{0} page(s) are already atlases and are copied as-is, not affected by Scale',
@@ -1941,9 +1941,6 @@ export const en: Record<string, string> = {
   '缺少参数 attachment（附件名；空串表示不显示）':
     'Missing parameter attachment (attachment name; an empty string means "not shown")',
   '插槽 {0} 在 {1} 秒起显示「{2}」': 'Slot {0} shows "{2}" from {1}s',
-  '插槽 {0} 在 {1} 秒起显示': 'Slot {0} is shown from {1}s',
-  '插槽 {0} 在 {1} 秒起隐藏': 'Slot {0} is hidden from {1}s',
-  '缺少参数 visible（true / false）': 'Missing parameter visible (true / false)',
   '插槽 {0} 在 {1} 秒的颜色设为 {2}': 'Color of slot {0} at {1}s set to {2}',
   '已在 {0} 秒打了一帧绘制顺序（{1}）': 'Keyed draw order at {0}s ({1})',
   '缺少参数 offsets（数字数组，长度 = 顶点数 × 2）':
@@ -2345,8 +2342,8 @@ export const en: Record<string, string> = {
   '插槽不存在：{0}': 'Slot not found: {0}',
   '动画「{0}」里没有插槽「{1}」的轨道':
     'Animation "{0}" has no track for slot "{1}"',
-  '插槽通道只能是 display / color / visible / subArmature，收到 {0}':
-    'Slot channels must be display / color / visible / subArmature; received {0}',
+  '插槽通道只能是 display / color / subArmature，收到 {0}':
+    'Slot channels must be display / color / subArmature; received {0}',
   '动画「{0}」里没有 {1} / {2} 的 FFD 轨道':
     'Animation "{0}" has no FFD track for {1} / {2}',
   '没有落在 {0} 秒的关键帧': 'No keyframe at {0}s',

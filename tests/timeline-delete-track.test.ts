@@ -142,7 +142,6 @@ describe('清理帧', () => {
       color: [],
       displayIndex: [],
       displayAttachment: [],
-      visible: [],
       subArmature: []
     })
     doc.animations[0].bones.push({ bone: 'helper', translate: [], rotate: [], scale: [], shear: [] })

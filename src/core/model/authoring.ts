@@ -205,9 +205,9 @@ export interface AuthoringBoneAnim {
 export interface AuthoringSlotAnim {
   slot: string
   color: ColorKeyframe[]
+  /** 显示项下标（`-1` = 这一帧起不显示）；与 `displayAttachment` 一一对应 */
   displayIndex: IntKeyframe[]
   displayAttachment: string[]
-  visible: IntKeyframe[]
   /** 子骨架动画控制（该插槽挂有 armature display 时才有意义） */
   subArmature: SubArmatureKeyframe[]
 }
@@ -479,7 +479,6 @@ export function lastKeyTime(animation: AuthoringAnimData): number {
   for (const track of animation.slots) {
     consider(track.color)
     consider(track.displayIndex)
-    consider(track.visible)
     if (track.subArmature) consider(track.subArmature)
   }
   for (const track of animation.deforms) consider(track.frames)

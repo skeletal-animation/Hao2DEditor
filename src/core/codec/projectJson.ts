@@ -9,6 +9,9 @@ import {
 } from '../model/constraints'
 import type { AnimData, ConstraintAnim, DeformKeyframe, EventKeyframe, KeyframeBase } from '../model/animation'
 import { Easing } from '../model/animation'
+import { findAttachmentIndex } from '../model/asset'
+import { migrateVisibleTrack } from './visibleMigration'
+import type { SetupDisplay } from './visibleMigration'
 import type {
   AuthoringAnimData,
   AuthoringAttachment,
@@ -582,9 +585,43 @@ function normalizeConstraintAnim(raw: Record<string, unknown>): ConstraintAnim {
   }
 }
 
-function normalizeAnimation(raw: Record<string, unknown>): AuthoringAnimData {
+function normalizeAnimation(
+  raw: Record<string, unknown>,
+  setupDisplay?: (slot: string) => SetupDisplay,
+  warnings?: string[]
+): AuthoringAnimData {
+  const name = str(raw.name, 'animation')
+  const migratedSlots: string[] = []
+  const slots = arr(raw.slots).map((item) => {
+    const track = isRecord(item) ? item : {}
+    const slot = str(track.slot)
+    let displayIndex = intKeys(track.displayIndex)
+    let displayAttachment = strArray(track.displayAttachment)
+    // 旧工程里的「可见性轨道」：并入显示轨道后丢弃该字段（模型里已移除）
+    const legacyVisible = intKeys(track.visible)
+    if (legacyVisible.length > 0 && setupDisplay) {
+      const migrated = migrateVisibleTrack(displayIndex, displayAttachment, legacyVisible, setupDisplay(slot))
+      if (migrated) {
+        displayIndex = migrated.displayIndex
+        displayAttachment = migrated.displayAttachment
+        migratedSlots.push(slot)
+      }
+    }
+    return {
+      slot,
+      color: colorKeys(track.color),
+      displayIndex,
+      displayAttachment,
+      subArmature: subArmatureKeys(track.subArmature)
+    }
+  })
+  if (warnings && migratedSlots.length > 0) {
+    warnings.push(
+      t('动画「{0}」的可见性轨道已迁移为显示轨道（插槽：{1}）', [name, migratedSlots.join('、')])
+    )
+  }
   return {
-    name: str(raw.name, 'animation'),
+    name,
     duration: num(raw.duration, 1),
     bones: arr(raw.bones).map((item) => {
       const track = isRecord(item) ? item : {}
@@ -596,17 +633,7 @@ function normalizeAnimation(raw: Record<string, unknown>): AuthoringAnimData {
         shear: float2Keys(track.shear)
       }
     }),
-    slots: arr(raw.slots).map((item) => {
-      const track = isRecord(item) ? item : {}
-      return {
-        slot: str(track.slot),
-        color: colorKeys(track.color),
-        displayIndex: intKeys(track.displayIndex),
-        displayAttachment: strArray(track.displayAttachment),
-        visible: intKeys(track.visible),
-        subArmature: subArmatureKeys(track.subArmature)
-      }
-    }),
+    slots,
     deforms: arr(raw.deforms).map((item) => {
       const track = isRecord(item) ? item : {}
       return {
@@ -768,6 +795,39 @@ export function normalizeDocument(raw: unknown): ParseDocumentResult {
     warnings.push(t('工程缺少皮肤，已补一个空的默认皮肤'))
   }
 
+  // 旧可见性轨道迁移时要知道 setup 里该插槽显示什么：口径与 buildRuntimeMaps 一致
+  // （基底皮肤 + 当前皮肤合并、兼容 `皮肤名/` 前缀、换装插槽回落到第一个附件）
+  const baseSkin = skins.find((skin) => skin.name === 'default') ?? skins[0]
+  const activeSkinName = isRecord(raw.editorMeta) ? str(raw.editorMeta.activeSkin) : ''
+  const overlaySkin =
+    activeSkinName && activeSkinName !== baseSkin?.name
+      ? skins.find((skin) => skin.name === activeSkinName)
+      : undefined
+  const setupDisplay = (slotName: string): SetupDisplay => {
+    const slot = slots.find((item) => item.name === slotName)
+    if (!slot) return { index: -1, name: '' }
+
+    const merged: string[] = []
+    for (const skin of [baseSkin, overlaySkin]) {
+      const skinSlot = skin?.slots.find((item) => item.slot === slotName)
+      for (const attachment of skinSlot?.attachments ?? []) {
+        if (attachment.name && !merged.includes(attachment.name)) merged.push(attachment.name)
+      }
+    }
+
+    const name = slot.attachment
+    if (name) {
+      const index = findAttachmentIndex(new Map(merged.map((item, i) => [item, i])), name)
+      // 名字查不到也给名字：运行期「名字优先、下标兜底」，切到别的皮肤后还能解析到
+      return index !== undefined ? { index, name } : { index: -1, name }
+    }
+
+    // setup 没有附件：基底皮肤里也没有这个插槽时，运行期会默认显示当前皮肤的第一个附件
+    const baseHasSlot = baseSkin?.slots.some((item) => item.slot === slotName) ?? false
+    if (!baseHasSlot && merged.length > 0) return { index: 0, name: merged[0] }
+    return { index: -1, name: '' }
+  }
+
   const document: EditorDocument = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     armatureName: str(raw.armatureName, 'armature'),
@@ -777,7 +837,9 @@ export function normalizeDocument(raw: unknown): ParseDocumentResult {
     slots,
     skins,
     constraints: arr(raw.constraints).map((item) => normalizeConstraint(isRecord(item) ? item : {})),
-    animations: arr(raw.animations).map((item) => normalizeAnimation(isRecord(item) ? item : {})),
+    animations: arr(raw.animations).map((item) =>
+      normalizeAnimation(isRecord(item) ? item : {}, setupDisplay, warnings)
+    ),
     images: arr(raw.images).map((item) => normalizeImage(isRecord(item) ? item : {})),
     editorMeta: normalizeMeta(raw.editorMeta)
   }

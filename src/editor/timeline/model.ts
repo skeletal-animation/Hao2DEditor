@@ -11,7 +11,6 @@ import {
   keySlotColor,
   keySlotDisplay,
   keySlotSubArmature,
-  keySlotVisible,
   pruneEmptyTracks
 } from '../commands/animationCommands'
 import { attachmentSkinOf } from '@core/skin/linkedMesh'
@@ -100,11 +99,10 @@ function boneChannels(): Array<{ channel: 'translate' | 'rotate' | 'scale' | 'sh
  * 打完这条通道才会随数据出现在这里。
  * 文案随语言切换，故是函数。
  */
-function slotChannels(): Array<{ channel: 'display' | 'color' | 'visible' | 'subArmature'; label: string }> {
+function slotChannels(): Array<{ channel: 'display' | 'color' | 'subArmature'; label: string }> {
   return [
     { channel: 'display', label: t('显示') },
     { channel: 'color', label: t('颜色') },
-    { channel: 'visible', label: t('可见性') },
     { channel: 'subArmature', label: t('子骨架') }
   ]
 }
@@ -567,7 +565,6 @@ function sortAllTracks(animation: AuthoringAnimData): void {
   for (const track of animation.slots) {
     sortFrames(track.color)
     sortDisplayTrack(track)
-    sortFrames(track.visible)
     sortFrames(track.subArmature ?? [])
   }
   for (const track of animation.deforms) sortFrames(track.frames)
@@ -632,7 +629,6 @@ function dedupeAllTracks(animation: AuthoringAnimData, preferred?: ReadonlySet<u
   for (const track of animation.slots) {
     dedupeFrames(track.color, preferred)
     dedupeDisplayFrames(track, preferred)
-    dedupeFrames(track.visible, preferred)
     if (track.subArmature) dedupeFrames(track.subArmature, preferred)
   }
   for (const track of animation.deforms) dedupeFrames(track.frames, preferred)
@@ -678,8 +674,6 @@ export interface PoseSnapshot {
    * 只写下标的话，换皮肤 / 附件增删后下标就可能指到别的附件 —— 表现为「有的图丢失看不见」。
    */
   slotDisplayNames?: string[]
-  /** 运行期插槽可见性（1 / 0） */
-  slotVisible: Uint8Array
   deformOffsets: Array<number[] | null>
   boneIndex: Record<string, number>
   slotIndex: Record<string, number>
@@ -784,8 +778,6 @@ export function keyframeTargets(
           pose.slotDisplayIndex[index],
           pose.slotDisplayNames?.[index] ?? ''
         )
-      } else if (channel === 'visible') {
-        keySlotVisible(animation, target.target, time, pose.slotVisible[index] !== 0)
       } else if (channel === 'subArmature') {
         // 子骨架帧没有「运行期姿态」可捕获：取该插槽里嵌套骨架 display 的 setup 值
         const setup = nestedArmatureOf(doc, target.target)
@@ -1121,7 +1113,6 @@ function resolveFrames(
     const track = animation.slots.find((item) => item.slot === selector.target)
     if (!track) return null
     if (selector.channel === 'color') return track.color
-    if (selector.channel === 'visible') return track.visible
     if (selector.channel === 'subArmature') return track.subArmature ?? []
     // 只有「显示」通道走这里；未知 channel 不再兜底到它 ——
     // 否则形状像 `order` 这类选择器会误删显示帧
