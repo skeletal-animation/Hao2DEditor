@@ -100,6 +100,8 @@ export interface Platform {
   aiSkillsInfo(): Promise<IpcResult<SkillBundleInfo>>
   /** AI 接入：在文件管理器里打开随包 Skill 目录 */
   aiOpenSkillsDir(): Promise<IpcResult<{ path: string }>>
+  /** 启动页：在文件管理器里打开随包运行库目录 */
+  openRuntimesDir(): Promise<IpcResult<{ path: string }>>
   /** AI 接入：把 Skill 装进 AI 客户端（不传 dir = 已知支持的客户端；传 dir = 指定目录） */
   aiInstallSkill(options?: { name?: string; dir?: string }): Promise<IpcResult<SkillInstallReport>>
   /** 语言：系统语言标签（Electron 走主进程 `app.getLocale()`，浏览器读 `navigator.language`） */
@@ -330,6 +332,14 @@ class ElectronPlatform implements Platform {
 
   async aiOpenSkillsDir(): Promise<IpcResult<{ path: string }>> {
     const call = this.bridge.aiOpenSkillsDir
+    if (typeof call !== 'function') {
+      return { ok: false, error: t('命令服务未就绪：请完全退出并重新启动编辑器（主进程还是旧版本）') }
+    }
+    return call.call(this.bridge)
+  }
+
+  async openRuntimesDir(): Promise<IpcResult<{ path: string }>> {
+    const call = this.bridge.openRuntimesDir
     if (typeof call !== 'function') {
       return { ok: false, error: t('命令服务未就绪：请完全退出并重新启动编辑器（主进程还是旧版本）') }
     }
@@ -625,6 +635,10 @@ class MemoryPlatform implements Platform {
 
   async aiOpenSkillsDir(): Promise<IpcResult<{ path: string }>> {
     return { ok: false, error: t('浏览器模式没有随包 Skill，请在桌面版里使用') }
+  }
+
+  async openRuntimesDir(): Promise<IpcResult<{ path: string }>> {
+    return { ok: false, error: t('浏览器模式没有运行库目录，请在桌面版里使用') }
   }
 
   async aiInstallSkill(): Promise<IpcResult<SkillInstallReport>> {

@@ -124,6 +124,8 @@ export const IPC = {
   aiSkillsInfo: 'ai:skillsInfo',
   aiOpenSkillsDir: 'ai:openSkillsDir',
   aiInstallSkill: 'ai:installSkill',
+  /** 打开随包运行库目录（resources/runtimes） */
+  openRuntimesDir: 'app:openRuntimesDir',
   i18nSystemLocale: 'i18n:systemLocale',
   i18nSetLocale: 'i18n:setLocale',
   /** 视频导出：开会话 / 推一帧 / 收尾 / 取消 */
@@ -385,6 +387,8 @@ export interface HaoBridge {
   aiSkillsInfo(): Promise<IpcResult<SkillBundleInfo>>
   /** AI 接入：在文件管理器里打开随包 Skill 目录 */
   aiOpenSkillsDir(): Promise<IpcResult<{ path: string }>>
+  /** 启动页：在文件管理器里打开随包运行库目录 */
+  openRuntimesDir(): Promise<IpcResult<{ path: string }>>
   /**
    * AI 接入：把 Skill 复制进 AI 客户端。
    * 不传参数 = 装到已知支持 Skills 且已安装的客户端；传 `dir` = 装到用户选的目录。

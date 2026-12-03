@@ -135,6 +135,7 @@ export function registerIpcHandlers(): void {
   // AI 接入：随包分发的 Skill（绑骨 / 打帧 / 导出流程的手册）——查位置、开目录、装进客户端
   ipcMain.handle(IPC.aiSkillsInfo, () => fs.safe(() => skillsInfo()))
   ipcMain.handle(IPC.aiOpenSkillsDir, () => fs.safe(() => openSkillsFolder()))
+  ipcMain.handle(IPC.openRuntimesDir, () => fs.safe(() => fs.openRuntimesFolder()))
   ipcMain.handle(
     IPC.aiInstallSkill,
     (_e, options: { name?: string; dir?: string } | undefined) =>

@@ -67,6 +67,7 @@ const bridge: HaoBridge = {
   aiSkillsInfo: () => invoke(IPC.aiSkillsInfo),
   aiOpenSkillsDir: () => invoke(IPC.aiOpenSkillsDir),
   aiInstallSkill: (options) => invoke(IPC.aiInstallSkill, options),
+  openRuntimesDir: () => invoke(IPC.openRuntimesDir),
 
   systemLocale: () => invoke<string>(IPC.i18nSystemLocale),
   setAppLocale: (locale: string) => invoke<void>(IPC.i18nSetLocale, locale),

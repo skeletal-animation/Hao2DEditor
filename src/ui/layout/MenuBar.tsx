@@ -262,17 +262,16 @@ export default function MenuBar({
         </button>
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
         <span className="truncate text-panel text-content-mid">{documentName}</span>
         {dirty ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" title={t('有未保存修改')} /> : null}
         {/*
-          工程路径 → 右侧小箭头 = 在系统文件管理器里打开工程所在目录
+          工程存盘后显示右侧小箭头 = 在系统文件管理器里打开工程所在目录
           （`revealInFolder` 走 shell.showItemInFolder，Finder / 资源管理器会打开目录并选中 .proj）。
-          工程还没存盘（`projectPath` 为空）时**整个箭头不显示**：那时根本没有目录可开。
+          路径本身不再占顶部空间；工程还没存盘（`projectPath` 为空）时箭头也不显示。
         */}
         {projectPath ? (
-          <span className="flex min-w-0 items-center gap-0.5">
-            <span className="max-w-[420px] truncate text-3xs text-content-lo">{projectPath}</span>
+          <span className="flex shrink-0 items-center">
             <button
               type="button"
               className="hao-tool-button h-[18px] w-[18px] shrink-0"

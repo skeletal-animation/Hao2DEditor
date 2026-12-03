@@ -126,7 +126,6 @@ import {
   importDragonBonesFlow,
   importImagesFlow,
   importSpineFlow,
-  lastProject,
   openProject,
   openProjectAt,
   saveProject,
@@ -142,6 +141,7 @@ import AiIntegrationDialog from '@ui/widgets/AiIntegrationDialog'
 import PsdImportDialog from '@ui/widgets/PsdImportDialog'
 import StageDialog from '@ui/widgets/StageDialog'
 import ImportTargetDialog from '@ui/widgets/ImportTargetDialog'
+import ProjectLauncher from '@ui/layout/ProjectLauncher'
 import { importPsdLayers, pickAndParsePsd, setPsdDialogOpener } from '@editor/services/psdImport'
 import type { ParsedPsd } from '@importers/psdImport'
 import { deleteSelectedTrack, keyframeNow, removeSelectedKeys } from '@editor/timeline/actions'
@@ -190,6 +190,8 @@ export default function App() {
   })
   const [assetHeight, setAssetHeight] = useState(() => loadPanelHeight(ASSET_PANEL_KEY, ASSET_PANEL_HEIGHT, ASSET_PANEL_MIN, ASSET_PANEL_MAX))
   const [slotOrderHeight, setSlotOrderHeight] = useState(() => loadPanelHeight(SLOT_ORDER_KEY, SLOT_ORDER_HEIGHT, SLOT_ORDER_MIN, SLOT_ORDER_MAX))
+  /** 启动页：默认显示；双击 .hao2dproj 启动 / 打开任意工程后卸载 */
+  const [launcherOpen, setLauncherOpen] = useState(true)
   /** 导出弹窗（选目录 / 调图集缩放 / 预览）：null = 未打开 */
   const [exportMode, setExportMode] = useState<ExportMode | null>(null)
   /** 导出视频面板（画幅 / 取景 / 动画选择 / 逐帧编码）：false = 未打开 */
@@ -310,6 +312,11 @@ export default function App() {
     resetSceneView()
   }, [projectPath, resetSceneView])
 
+  // 工程真正落地（新建 / 打开 / 双击启动）后撤掉启动页；取消对话框时仍停在列表上
+  useEffect(() => {
+    if (projectPath) setLauncherOpen(false)
+  }, [projectPath])
+
   /**
    * 骨架切换 / 新建 / 删除时的收尾。
    *
@@ -428,12 +435,11 @@ export default function App() {
   )
 
   /**
-   * 首次进入：优先打开**双击进来的那个工程**，否则**自动打开上次的工程**。
+   * 首次进入：只认**双击进来的那个工程**，不再自动打开上次工程 —— 启动时停在全屏工程列表。
    *
    * 双击 `.hao2dproj` 启动时，主进程在 ready 之前就收到了路径，先排队等渲染层来取
-   * （见 main/openRequests.ts）—— 这里取一次，取到就以它优先，绝不能再按「上次工程」覆盖一遍。
-   * 最近列表由主进程持久化（打开与保存都会写入）；没有历史、或文件已被移动/删除时
-   * 保持空白工程，用户从「新建 / 打开 / 导入」开始。
+   * （见 main/openRequests.ts）—— 这里取一次，取到就直接打开并跳过启动页。
+   * 没有双击请求时保持启动页，用户从「新建项目 / 打开 / 最近列表」里选。
    */
   useEffect(() => {
     if (booted.current) return
@@ -444,15 +450,8 @@ export default function App() {
       if (requestedPath) {
         const opened = await openProjectAt(requestedPath)
         flash(opened.message)
-        return
+        if (opened.ok) setLauncherOpen(false)
       }
-      const path = await lastProject()
-      if (!path) {
-        flash(t('新建空白工程：可导入图片或 Spine / DragonBones 资源开始'))
-        return
-      }
-      const result = await openProjectAt(path)
-      flash(result.ok ? t('已打开上次的工程：{0}', result.message.replace(/^已打开\s*/, '')) : result.message)
     })()
   }, [flash])
 
@@ -521,6 +520,8 @@ export default function App() {
       return Promise.resolve(task)
         .then((result) => {
           if (result.message) flash(result.message)
+          // 回传结果：启动页要靠 ok 判断「打开成功才关掉」（取消对话框时继续停留）
+          return result
         })
         .finally(() => setBusy(null))
     },
@@ -1104,6 +1105,22 @@ export default function App() {
         />
       ) : null}
       {stageOpen ? <StageDialog onClose={() => setStageOpen(false)} onStatus={flash} /> : null}
+
+      {launcherOpen ? (
+        <ProjectLauncher
+          onNew={() => setNewProjectOpen(true)}
+          onOpen={() => {
+            void run(openProject()).then((result) => {
+              if (result.ok) setLauncherOpen(false)
+            })
+          }}
+          onOpenRecent={(path) => {
+            void run(openProjectAt(path)).then((result) => {
+              if (result.ok) setLauncherOpen(false)
+            })
+          }}
+        />
+      ) : null}
     </div>
   )
 }

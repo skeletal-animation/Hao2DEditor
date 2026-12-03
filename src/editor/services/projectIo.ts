@@ -441,9 +441,20 @@ export async function openProjectAt(path: string): Promise<IoResult> {
   return { ok: true, message: t('已打开 {0}{1}', [baseName(path), suffix]), warnings: parsed.warnings }
 }
 
-/** 最近打开的工程列表（含存在性提示由主进程负责） */
+/**
+ * 最近打开的工程列表：顺手清掉文件已经不存在的死链。
+ *
+ * 逐条 `recentRemove` 而不是并发写：主进程最近列表是单个 JSON 文件，并发写会互相覆盖。
+ */
 export async function recentProjects(): Promise<string[]> {
-  return getPlatform().recentList()
+  const platform = getPlatform()
+  const paths = await platform.recentList()
+  const existing: string[] = []
+  for (const path of paths) {
+    if (await platform.exists(path)) existing.push(path)
+    else await platform.recentRemove(path)
+  }
+  return existing
 }
 
 /**

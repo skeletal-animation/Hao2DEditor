@@ -284,3 +284,23 @@ export function revealInFolder(p: string): void {
   const target = assertSafePath(p)
   shell.showItemInFolder(target)
 }
+
+/** 随包运行库目录：打包后在 `resources/runtimes`，开发时在项目根的 `resources/runtimes`。 */
+export function runtimesRoot(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'runtimes')
+    : path.join(app.getAppPath(), 'resources', 'runtimes')
+}
+
+/** 在系统文件管理器里打开运行库目录 */
+export async function openRuntimesFolder(): Promise<{ path: string }> {
+  const root = runtimesRoot()
+  try {
+    await fsp.access(root)
+  } catch {
+    throw new Error(`没找到随包分发的运行库目录：${root}（打包时是否漏了 extraResources？）`)
+  }
+  const message = await shell.openPath(root)
+  if (message) throw new Error(message)
+  return { path: root }
+}
