@@ -637,6 +637,22 @@ describe('工程 JSON', () => {
     expect(parsed.skeletons[1].images).toEqual(pool)
   })
 
+  it('导出偏好随工程存取：图集缩放与单页最大都能读回来', () => {
+    const doc = parseDocument(JSON.stringify({ armatureName: 'exportPrefs', bones: [{ name: 'root' }] })).document
+    const text = serializeProject(
+      [{ ...doc, editorMeta: { ...doc.editorMeta, exportScale: 0.5, exportMaxSize: 1024 } }],
+      0
+    )
+    const parsed = parseProject(text)
+    expect(parsed.skeletons[0].editorMeta.exportScale).toBe(0.5)
+    expect(parsed.skeletons[0].editorMeta.exportMaxSize).toBe(1024)
+
+    // 老工程没这两个字段：留 undefined，导出面板回退默认值 1 / 2048
+    const legacy = parseProject(JSON.stringify({ armatureName: 'legacy', bones: [{ name: 'root' }] }))
+    expect(legacy.skeletons[0].editorMeta.exportScale).toBeUndefined()
+    expect(legacy.skeletons[0].editorMeta.exportMaxSize).toBeUndefined()
+  })
+
   it('插槽锁定随工程存取：写出后能读回来，缺字段的老工程按未锁定处理', () => {
     const doc = parseDocument(
       JSON.stringify({

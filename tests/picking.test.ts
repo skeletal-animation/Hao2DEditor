@@ -120,6 +120,17 @@ describe('pickAttachmentPixel', () => {
     expect(pickAttachmentPixel(mesh, 1, 1, options)).toEqual({ slotIndex: 1 })
   })
 
+  it('当前帧被淡出到全透明的分组不参与拾取', () => {
+    // 关键帧把上层图片淡出：顶点还在，但画面上完全看不见，不能抢在下层前面被点中
+    const mesh = quadMesh([
+      { slot: 0, minX: 0, minY: 0, maxX: 2, maxY: 2 },
+      { slot: 1, minX: 0, minY: 0, maxX: 2, maxY: 2 }
+    ])
+    mesh.groups[1].color.a = 0
+    const options = { imageOfSlot: () => '', alphaAt: () => 1 }
+    expect(pickAttachmentPixel(mesh, 1, 1, options)).toEqual({ slotIndex: 0 })
+  })
+
   it('上层透明处穿透到下层', () => {
     const mesh = quadMesh([
       { slot: 0, minX: 0, minY: 0, maxX: 2, maxY: 2 },

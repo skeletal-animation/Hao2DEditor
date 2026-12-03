@@ -475,6 +475,8 @@ export default function ViewportCanvas({ onSceneReady, onStatus }: ViewportCanva
         selectedBones: selection.kind === 'bone' ? selection.bones : [],
         // 权重着色（饼图）跟着工具走：顶部「权重」开关已移除
         weightTool: tools.tool === 'weight',
+        // 遮罩控制点的大小：只有遮罩工具激活时才画成可拖动的大手柄
+        maskTool: tools.tool === 'mask',
         weightBones,
         /*
          * 权重刷 / 直接拖动的目标骨骼：选了顶点之后 `kind` 变成 attachment、`selectedBones` 变空，
@@ -493,10 +495,11 @@ export default function ViewportCanvas({ onSceneReady, onStatus }: ViewportCanva
         selectedDisplays: selection.kind === 'attachment' ? selection.attachments : [],
         /*
          * 悬停轮廓平时由 pointermove 直接写（频率远高于帧率，不该走 React 状态）。
-         * 这里只做一件事：**工具不是选择工具时清掉** —— 否则切工具会留下一圈卡住的悬停预览。
-         * 是选择工具时原样带过去（写着同一个值，不会造成多余重绘）。
+         * 这里只做一件事：**切到不能点选 display 的工具时清掉** —— 否则会留下一圈卡住的悬停预览。
+         * 选择与 Pose 工具都能点选 / 框选附件，悬停轮廓原样带过去（同一个值，不会多余重绘）。
          */
-        hoveredDisplay: tools.tool === 'select' ? (scene.state.hoveredDisplay ?? null) : null,
+        hoveredDisplay:
+          tools.tool === 'select' || tools.tool === 'pose' ? (scene.state.hoveredDisplay ?? null) : null,
         playing: mode === 'animate' && timeline.playing,
         speed: timeline.speed,
         loop: timeline.loop,
@@ -1308,19 +1311,21 @@ export default function ViewportCanvas({ onSceneReady, onStatus }: ViewportCanva
     /*
      * 悬停预览：把「鼠标底下的 display」也标出来，点下去之前就知道会选中谁。
      *
-     * 三个约束：
-     * ① 只在选择工具下算 —— 其它工具点下去干的是别的事（刷权重 / 插顶点），提示会误导；
-     * ② 鼠标在**骨骼 / 约束图标**上时不算 —— 骨骼手柄压着图片是常态（关节圈、IK 把手
-     *    几乎都叠在贴图上），这时还亮出图片轮廓，等于告诉用户「这儿有两个东西」，
-     *    而点下去选中的只有骨骼；右键菜单走同一条判定（见 onContextMenu）；
-     * ③ 只在**变化时**写状态 —— pointermove 的频率远高于帧率，每次都写会白重绘。
+     * 两个约束：
+     * ① 只在**能点选 display** 的工具下算 —— 选择 / 姿态工具都能点选与框选附件，
+     *    其它工具点下去干的是别的事（刷权重 / 插顶点），提示会误导；
+     * ② 只在**变化时**写状态 —— pointermove 的频率远高于帧率，每次都写会白重绘。
+     *
+     * 骨骼手柄不再挡这件事：手柄压在图片上是常态（关节圈、IK 把手几乎都叠在贴图上），
+     * 但只要鼠标确实位于某张 display 上，就该把它的轮廓画出来；点下去会选中骨骼由光标
+     * 与右键菜单表达（它们仍走 `overBoneUi`），不靠「不画轮廓」来暗示。
      */
     const overBoneUi =
       hit !== null ||
       scene.pickConstraintTargetAt(world.x, world.y) !== null ||
       scene.pickPhysicsConstraintAt(world.x, world.y) !== null
-    const picked =
-      useToolStore.getState().tool === 'select' && !overBoneUi ? scene.pickAttachmentAt(world.x, world.y) : null
+    const tool = useToolStore.getState().tool
+    const picked = tool === 'select' || tool === 'pose' ? scene.pickAttachmentAt(world.x, world.y) : null
     // 锁定的插槽不参与悬停高亮 —— 与「视口里点不中」保持一致，不然会看着能选却选不上
     const hovered = picked && slotLocked(picked.slot) ? null : picked
     const previous = scene.state.hoveredDisplay ?? null

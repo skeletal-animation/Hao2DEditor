@@ -105,6 +105,11 @@ export interface SceneViewState {
    * 「正在用权重刷」，不需要用户再手动同步一个开关。
    */
   weightTool: boolean
+  /**
+   * 遮罩工具是否激活：**只有它激活时**遮罩控制点才画成可拖动的大手柄；
+   * 其它工具下画成小圆点，只表示「这里有个遮罩点」，避免看起来能直接拖。
+   */
+  maskTool: boolean
   selectedVertices: number[]
   hoveredVertex: number
   /**
@@ -344,6 +349,7 @@ export class EditorScene {
     selectedBones: [],
     hoveredBone: '',
     weightTool: false,
+    maskTool: false,
     selectedVertices: [],
     hoveredVertex: -1,
     brushRing: null,
@@ -1269,7 +1275,21 @@ export class EditorScene {
    *   否则整个角色的顶点会一起铺出来（注意：这**不影响**其它 display 的渲染）。
    */
   private editingSlotIndex(): number {
-    return this.slotIndexByName(this.viewState.editMeshSlot || this.viewState.focusMeshSlot)
+    const name = this.viewState.editMeshSlot || this.viewState.focusMeshSlot
+    if (!name) return -1
+    const slotIndex = this.slotIndexByName(name)
+    if (slotIndex < 0) return -1
+    /*
+     * 遮罩附件：只有顶点工具（`editMeshSlot` 非空）才把控制点当「可编辑顶点」画 / 抓。
+     * 选择 / Pose 工具选中遮罩时只画轮廓 + 小圆点（见 drawMaskOverlay）——
+     * 否则同一批点会被网格叠加层画成网格顶点，看起来可以直接拖。
+     */
+    if (!this.viewState.editMeshSlot) {
+      const display = this.bundle ? this.bundle.skeleton.slotDisplayIndex[slotIndex] : -1
+      const attachment = this.bundle ? this.attachmentAt(slotIndex, display) : null
+      if (attachment?.type === AttachmentType.Clipping) return -1
+    }
+    return slotIndex
   }
 
   private slotIndexByName(name: string): number {
@@ -2084,6 +2104,7 @@ export class EditorScene {
     this.maskPoints.clear()
     let visible = false
     const color = 0x22d3ee
+    const editable = this.viewState.maskTool
 
     const drawPolygon = (points: Vec2[], closed: boolean, selectedIndex = -1): void => {
       if (points.length < 2) return
@@ -2097,7 +2118,14 @@ export class EditorScene {
       draw(this.maskStroke)
       this.maskStroke.stroke({ width: unitPerPixel * 1.5, color, alpha: closed ? 0.95 : 0.8 })
       for (let i = 0; i < points.length; i++) {
-        const selected = i === selectedIndex
+        // 只有遮罩工具激活时才画成可拖动的大手柄；别的工具下只是小圆点
+        const selected = editable && i === selectedIndex
+        if (!editable) {
+          this.maskPoints
+            .poly(circlePolygon(points[i].x, points[i].y, unitPerPixel * 1.8))
+            .fill({ color, alpha: 0.85 })
+          continue
+        }
         const radius = unitPerPixel * (selected ? 6 : i === 0 ? 5 : 4)
         this.maskPoints
           .poly(circlePolygon(points[i].x, points[i].y, radius))
@@ -2352,17 +2380,31 @@ export class EditorScene {
         const outline = this.displayOutlinePaths(item.slot, item.attachment)
         if (outline) drawDisplayOutline(this.outlineStroke, outline, unitPerPixel)
       }
-      // 悬停预览用同一套形状计算，只是更弱、更细；正悬在已选中那个上就跳过（那圈已经够亮）
+      /*
+       * 悬停预览用同一套形状计算。
+       *
+       * **即使这个 display 已经在选中集合里也要画**：框选 / Shift 多选之后，鼠标底下
+       * 大多数对象本来就被选上了，以前这里直接跳过（「那圈已经够亮」），于是「框选完
+       * 再移动鼠标，好像很多 display 都没反应」。改成同一颜色、更亮更粗的一圈：
+       * 已经选中的加粗一圈照样能看出「鼠标正指着它」，也不会被误认成另一个对象。
+       */
       const hoveredIsSelected =
         hoveredDisplay !== null &&
-        // 已经画过一遍的（选中 + 框选预览）不再叠一层弱描边
+        // 已经画过一遍的（选中 + 框选预览）
         outlineItems.some(
           (item) => item.slot === hoveredDisplay.slot && item.attachment === hoveredDisplay.attachment
         )
-      if (hoveredDisplay && !hoveredIsSelected) {
+      if (hoveredDisplay) {
         const outline = this.displayOutlinePaths(hoveredDisplay.slot, hoveredDisplay.attachment)
         if (outline) {
-          drawDisplayOutline(this.outlineStroke, outline, unitPerPixel, { strokeAlpha: 0.5, width: 1.2 })
+          drawDisplayOutline(
+            this.outlineStroke,
+            outline,
+            unitPerPixel,
+            hoveredIsSelected
+              ? { strokeAlpha: 0.95, width: 3.2 }
+              : { strokeAlpha: 0.5, width: 1.2 }
+          )
         }
       }
     }

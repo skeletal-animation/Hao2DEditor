@@ -106,6 +106,8 @@ export interface ProjectState {
   setProjectInfo: (info: { projectName?: string; projectPath?: string | null }) => void
   /** 写入导出图集缩放（静默，不进历史、不标脏：纯偏好，由导出时另存工程文件落地） */
   setExportScale: (scale: number) => void
+  /** 写入导出图集单页最大边长（与 setExportScale 同一口径：导出时随工程一起落盘） */
+  setExportMaxSize: (size: number) => void
   /**
    * 切换当前皮肤（空串 / `default` 都是默认皮肤）。
    *
@@ -779,6 +781,28 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       editorMeta: { ...skeleton.editorMeta, exportScale: scale }
     }))
     set({ skeletons: list, document: list[state.activeSkeleton] })
+  },
+  setExportMaxSize: (size) => {
+    const state = get()
+    // 标脏但**不进撤销记录**：这是导出偏好，关掉弹窗后用户按平时保存工程即可落地
+    // 单文档工程没有 skeletons：直接写 document，别让 list[-1] 把文档置空
+    if (state.skeletons.length === 0) {
+      if (state.document.editorMeta.exportMaxSize === size) return
+      set({
+        document: {
+          ...state.document,
+          editorMeta: { ...state.document.editorMeta, exportMaxSize: size }
+        },
+        dirty: true
+      })
+      return
+    }
+    if (state.skeletons.every((skeleton) => skeleton.editorMeta.exportMaxSize === size)) return
+    const list = state.skeletons.map((skeleton) => ({
+      ...skeleton,
+      editorMeta: { ...skeleton.editorMeta, exportMaxSize: size }
+    }))
+    set({ skeletons: list, document: list[state.activeSkeleton], dirty: true })
   },
 
   setActiveSkin: (raw) => {

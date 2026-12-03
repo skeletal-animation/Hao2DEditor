@@ -595,6 +595,9 @@ export function pickAttachmentSlotsInRect(
   const baseStep = Math.max(options.step, (maxX - minX) / maxPerAxis, (maxY - minY) / maxPerAxis, 1e-6)
   const hitSlots = new Set<number>()
   for (const group of result.groups) {
+    // 当前帧被关键帧淡出到全透明的分组仍然带着顶点，但画面上什么都没有：
+    // 不排除的话框选会选中看不见的图片（与点选同一口径）
+    if (group.color.a < threshold) continue
     const indices = group.indices
     for (let t = 0; t + 2 < group.indexCount; t += 3) {
       const i0 = indices[t]
@@ -656,6 +659,9 @@ export function pickAttachmentPixel(
   // groups 按绘制顺序排列（先画的在前）：后命中的在上层，直接覆盖即可
   for (let g = 0; g < result.groups.length; g++) {
     const group = result.groups[g]
+    // 整组 alpha≈0 是动画把这张图淡出了（顶点还在，但画面上看不见）：
+    // 它不该抢在下面那张可见图片前面被点中 / 高亮
+    if (group.color.a < threshold) continue
     const indices = group.indices
     for (let t = 0; t < group.indexCount; t += 3) {
       const i0 = indices[t]

@@ -83,6 +83,12 @@ describe('框选 display：像素级判定', () => {
     expect(pick(mesh, { minX: 30, minY: 10, maxX: 70, maxY: 90 })).toEqual([0])
   })
 
+  it('当前帧被淡出到全透明的分组不参与框选', () => {
+    const mesh = meshOf([{ slot: 0, x: 0, y: 0, size: 100 }])
+    mesh.groups[0].color.a = 0
+    expect(pick(mesh, { minX: 60, minY: 20, maxX: 90, maxY: 80 })).toEqual([])
+  })
+
   it('矩形完全在图外不命中', () => {
     const mesh = meshOf([{ slot: 0, x: 0, y: 0, size: 100 }])
     expect(pick(mesh, { minX: 200, minY: 200, maxX: 260, maxY: 260 })).toEqual([])

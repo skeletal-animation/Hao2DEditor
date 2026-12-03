@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ChevronLeft, ChevronRight, Copy, ExternalLink, FolderOpen, Loader2, Package, Play, QrCode, Square, X } from 'lucide-react'
 import qrcode from 'qrcode-generator'
@@ -93,13 +93,15 @@ export default function ExportDialog({ mode, onClose, onStatus }: ExportDialogPr
   const projectName = useProjectStore((s) => s.projectName)
   const projectPath = useProjectStore((s) => s.projectPath)
   const setExportScale = useProjectStore((s) => s.setExportScale)
+  const setExportMaxSize = useProjectStore((s) => s.setExportMaxSize)
   const [dir, setDir] = useState(() => {
     if (typeof localStorage === 'undefined') return ''
     return localStorage.getItem(EXPORT_DIR_KEY) ?? ''
   })
   /** 图集缩放：沿用上次导出保存的值（有存档时持久化在 editorMeta 里），否则默认 1 */
   const [scale, setScale] = useState(() => doc.editorMeta.exportScale ?? 1)
-  const [maxSize, setMaxSize] = useState(2048)
+  /** 单页最大：沿用本工程上次导出的值（有存档时写在 editorMeta 里），否则默认 2048 */
+  const [maxSize, setMaxSize] = useState(() => doc.editorMeta.exportMaxSize ?? 2048)
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState(false)
   /** Spine 导出：图集文件名后缀 `.txt`（`xxx.atlas.txt`）—— 走全局设置，跨工程保留 */
@@ -180,19 +182,28 @@ export default function ExportDialog({ mode, onClose, onStatus }: ExportDialogPr
     })
   }
 
+  /*
+   * 关闭时把这次选的单页最大写回 editorMeta：即使没点导出，下次打开弹窗也沿用。
+   * 只写 store（与 setExportScale 同口径，不立刻落盘）；真正导出时 saveProject 会一起保存。
+   */
+  const closeDialog = useCallback(() => {
+    setExportMaxSize(maxSize)
+    onClose()
+  }, [maxSize, onClose, setExportMaxSize])
+
   /** Esc 关闭；弹窗内的按键不冒泡出去（否则会触发视口 / 工具的全局快捷键） */
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.stopPropagation()
-        onClose()
+        closeDialog()
         return
       }
       if (rootRef.current?.contains(event.target as Node)) event.stopPropagation()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [closeDialog])
 
   /** 预览绘制：棋盘底 + 当前页的图块（按显示比例缩放） */
   useEffect(() => {
@@ -485,9 +496,10 @@ export default function ExportDialog({ mode, onClose, onStatus }: ExportDialogPr
               ? await writeThreejsExport(dir, plan)
               : await writeRuntimeExport(dir, plan)
       onStatus?.(result.message)
-      // 有存档：把这次选的图集缩放写进工程文件，下次导出默认沿用（不重选）
+      // 有存档：把这次选的图集缩放 / 单页最大写进工程文件，下次导出默认沿用（不重选）
       if (projectPath) {
         setExportScale(scale)
+        setExportMaxSize(maxSize)
         await saveProject(false)
       }
       onClose()
@@ -531,7 +543,7 @@ export default function ExportDialog({ mode, onClose, onStatus }: ExportDialogPr
             type="button"
             title={t('关闭（Esc）')}
             className="hao-tool-button ml-auto"
-            onClick={onClose}
+            onClick={closeDialog}
           >
             <X size={13} />
           </button>
@@ -942,7 +954,7 @@ export default function ExportDialog({ mode, onClose, onStatus }: ExportDialogPr
           <span className="hao-label mr-auto">
             {t('缩放不影响角色大小，只改变纹理分辨率：调小可以把更多碎图塞进更少的页')}
           </span>
-          <button type="button" className="hao-btn" onClick={onClose} disabled={busy}>
+          <button type="button" className="hao-btn" onClick={closeDialog} disabled={busy}>
             {t('取消')}
           </button>
           <button

@@ -753,6 +753,15 @@ function normalizeMeta(raw: unknown): EditorMeta {
       feather: Math.min(100, Math.max(0, num(brush.feather, base.brush.feather))),
       normalize: bool(brush.normalize, base.brush.normalize)
     },
+    // 导出偏好跟着工程走；老工程没有这两个字段，留 undefined 让导出面板用默认值
+    exportScale:
+      typeof raw.exportScale === 'number' && Number.isFinite(raw.exportScale) && raw.exportScale > 0
+        ? raw.exportScale
+        : undefined,
+    exportMaxSize:
+      raw.exportMaxSize === 1024 || raw.exportMaxSize === 2048 || raw.exportMaxSize === 4096
+        ? raw.exportMaxSize
+        : undefined,
     stage: normalizeStage(raw.stage)
   }
 }

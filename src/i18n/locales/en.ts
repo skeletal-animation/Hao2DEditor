@@ -274,8 +274,8 @@ export const en: Record<string, string> = {
   '编辑网格顶点 / 三角面；网格内 Alt+点击插入顶点':
     'Edit mesh vertices / triangles; Alt-click inside the mesh to insert a vertex',
   '遮罩工具': 'Mask tool',
-  '多边形遮罩：空白插槽单击加点、点回起点 / 右键闭合；已有遮罩时点边线插点、拖点移动、Delete 删除（仅 Pose 态）':
-    'Polygon mask: click an empty slot to add points, click the first point / right-click to close; on an existing mask click an edge to insert a point, drag points to move, Delete to remove (Pose mode only)',
+  '多边形遮罩：准备状态空白插槽单击加点、点回起点 / 右键闭合；两种状态都能点边线插点、Delete 删点（改所有帧）；Animate 态拖点写 FFD 帧（只影响当前帧）':
+    'Polygon mask: in Setup, click an empty slot to add points, click the first point / right-click to close; in either mode, click an edge to insert a point or press Delete to remove (affects all frames). In Animate, dragging a point writes an FFD frame for the current time only',
   '遮罩（多边形裁剪）': 'Mask (polygon clipping)',
   '遮罩': 'Mask',
   '结束插槽': 'End slot',
@@ -287,6 +287,10 @@ export const en: Record<string, string> = {
   '控制点 {0} 个 · 遮罩只影响绘制顺序中它之后、结束插槽之前的附件':
     '{0} control points · the mask affects attachments after it and before the end slot in draw order',
   '编辑遮罩点': 'Edit mask points',
+  '遮罩工具：拖点写 FFD 帧（只影响当前帧）；插点 / 删点对所有帧生效':
+    'Mask tool: dragging writes an FFD frame (current time only); inserting / deleting points affects all frames',
+  'Animate 态用遮罩工具（N）或顶点工具（D）拖这些控制点写 FFD 关键帧；插点 / 删点改的是所有帧共用的点集':
+    'In Animate, drag these control points with the mask tool (N) or vertex tool (D) to write FFD keyframes; inserting / deleting points edits the point set shared by all frames',
   '转为遮罩': 'Convert to mask',
   '把当前显示转成多边形遮罩（保留附件名；加权网格暂不支持）':
     'Convert the current attachment to a polygon mask (keeps the name; weighted meshes are not supported yet)',
@@ -1572,7 +1576,7 @@ export const en: Record<string, string> = {
     'In Animate mode, drag these control points with the vertex tool (D) to key FFD',
   '遮罩工具：点边线插入点；拖点移动；Delete 删除；点空白取消选中':
     'Mask tool: click an edge to insert a point, drag to move, Delete to remove, click empty space to deselect',
-  '切到 Pose 状态才能把附件转为遮罩': 'Switch to Pose mode to convert the attachment into a mask',
+  '切到准备状态才能把附件转为遮罩': 'Switch to Setup to convert the attachment into a mask',
   '已把「{0}」转为遮罩并切换到遮罩工具：点边线插点、拖点调整、Delete 删除':
     'Converted "{0}" to a mask and switched to the mask tool: click edges to insert points, drag to adjust, Delete to remove',
   '转换失败：加权网格暂不支持，请先解除权重或手工绘制遮罩':
@@ -1728,8 +1732,19 @@ export const en: Record<string, string> = {
   '遮罩至少保留 3 个控制点': 'A mask must keep at least 3 control points',
   '删除遮罩控制点失败': 'Failed to delete the mask control point',
   '已删除遮罩控制点': 'Mask control point deleted',
-  '遮罩绑定数据在 Pose 编辑；Animate 态请用顶点工具（D）拖遮罩点写 FFD':
-    'Mask binding data is edited in Pose; in Animate, use the vertex tool (D) to drag mask points and write FFD',
+  '新建遮罩需要完成草稿：切到准备状态继续绘制（Esc 可取消草稿）':
+    'Creating a mask needs the draft finished: switch to Setup to keep drawing (Esc cancels the draft)',
+  'Animate 态不能新建遮罩：切到准备状态绘制；已有遮罩可以直接拖点写 FFD':
+    'New masks cannot be created in Animate: switch to Setup to draw; existing masks can be dragged to write FFD',
+  '先在时间轴选择一个动画：遮罩点位移会写成 FFD 帧；插点 / 删点不受影响':
+    'Select an animation on the timeline first: dragging mask points writes FFD frames; inserting / deleting points still works',
+  '当前插槽显示的不是这个遮罩：先切到显示它的帧，再拖点写 FFD':
+    "The slot isn't showing this mask right now: switch to a frame that shows it, then drag points to write FFD",
+  '编辑遮罩 FFD': 'Edit mask FFD',
+  '拖动遮罩控制点写入 FFD 帧（当前 {0}s）；插点 / 删点对所有帧生效':
+    'Dragging mask control points writes an FFD frame (at {0}s); inserting / deleting points affects all frames',
+  '已在遮罩边上插入控制点：拖动写 FFD 帧，Delete 删除（新点对全部帧生效）':
+    'Inserted a control point on the mask edge: drag to write FFD frames, Delete to remove (the new point affects all frames)',
   '先在层级树里选中一个插槽，再画遮罩': 'Select a slot in the hierarchy first, then draw the mask',
   '正在给另一个插槽画遮罩：先点回起点 / 右键闭合，或 Esc 取消':
     'A mask is being drawn for another slot: click back on the start point / right-click to close, or press Esc to cancel',

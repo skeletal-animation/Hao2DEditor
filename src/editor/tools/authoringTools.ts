@@ -12,7 +12,6 @@ import type { Selection } from '../store/selectionStore'
 import { isMeshEditTool } from '../store/toolStore'
 import type { ToolState } from '../store/toolStore'
 import type { EditorMode } from '../store/modeStore'
-import { useModeStore } from '../store/modeStore'
 import type { GizmoMode } from '../store/toolStore'
 import { useProjectStore } from '../store/projectStore'
 import { useSelectionStore } from '../store/selectionStore'
@@ -169,6 +168,12 @@ interface DragSession {
   /** 附件空间下的累计位移（顶点拖拽） */
   totalDelta: Vec2
   /**
+   * 遮罩点拖拽：按下时的绑定点与指针（插槽骨骼局部）。
+   * 移动时按两者的差值重算，抓住点不会「跳」到光标下（有 FFD 偏移时尤其明显）。
+   */
+  maskGrabLocal: Vec2
+  maskGrabPointer: Vec2
+  /**
    * 顶点拖拽的 UV 重算场（拖动开始时按邻居拟合出的原映射）。
    * Pose 态拖**内部**顶点时用它把新位置的 UV 反算出来，贴图内容原地不动；
    * 边缘顶点 / Animate 态（写的是 FFD 帧）为 null，UV 保持原样。
@@ -263,6 +268,8 @@ const IDLE: DragSession = {
   startWorld: { x: 0, y: 0 },
   lastWorld: { x: 0, y: 0 },
   totalDelta: { x: 0, y: 0 },
+  maskGrabLocal: { x: 0, y: 0 },
+  maskGrabPointer: { x: 0, y: 0 },
   uvField: null,
   uvFields: [],
   additive: false,
@@ -458,6 +465,10 @@ function commitMaskDraft(host: ToolHost): boolean {
 /** 右键 / Enter：闭合遮罩草稿（点数不足时提示并保留草稿） */
 export function maskDraftClose(host: ToolHost): boolean {
   if (!host.scene.state.pendingMaskPath) return false
+  if (host.mode !== 'pose') {
+    host.status(t('新建遮罩需要完成草稿：切到准备状态继续绘制（Esc 可取消草稿）'))
+    return true
+  }
   return commitMaskDraft(host)
 }
 
@@ -515,7 +526,7 @@ export function undoMaskDraftPoint(scene: EditorScene, status?: (text: string) =
 export function deleteSelectedMaskPoint(scene: EditorScene, status?: (text: string) => void): boolean {
   const picked = scene.state.maskPoint
   if (!picked) return false
-  if (useModeStore.getState().mode !== 'pose' || useToolStore.getState().tool !== 'mask') return false
+  if (useToolStore.getState().tool !== 'mask') return false
 
   // 选中点只在「当前选中就是这个遮罩附件」时有效；切到别的对象后 Delete 不应误删隐藏点
   const selection = useSelectionStore.getState()
@@ -561,11 +572,55 @@ export function deleteSelectedMaskPoint(scene: EditorScene, status?: (text: stri
   return true
 }
 
-function maskPointerDown(host: ToolHost, info: PointerInfo): boolean {
-  if (host.mode !== 'pose') {
-    host.status(t('遮罩绑定数据在 Pose 编辑；Animate 态请用顶点工具（D）拖遮罩点写 FFD'))
-    return true
+/**
+ * Animate 态拖遮罩点：与顶点工具同一条 FFD 路径，只写当前时刻的 deform 帧。
+ * 点集本身（插点 / 删点）仍是结构改动，会影响所有帧；这里只处理「位置」。
+ *
+ * 返回 false 表示拖不了（没选动画 / 当前插槽没显示这个遮罩），状态栏已说明原因。
+ */
+function beginMaskFfdDrag(
+  host: ToolHost,
+  mask: { slot: string; attachment: string },
+  index: number,
+  world: Vec2
+): boolean {
+  if (!host.scene.currentAnimation) {
+    host.status(t('先在时间轴选择一个动画：遮罩点位移会写成 FFD 帧；插点 / 删点不受影响'))
+    return false
   }
+  const runtime = host.scene.runtime
+  const slotIndex = runtime?.slotIndex[mask.slot] ?? -1
+  const displayIndex = slotIndex >= 0 ? runtime!.skeleton.slotDisplayIndex[slotIndex] : -1
+  const shown = slotIndex >= 0 ? host.scene.attachmentAt(slotIndex, displayIndex) : null
+  if (!shown || shown.name !== mask.attachment) {
+    host.status(t('当前插槽显示的不是这个遮罩：先切到显示它的帧，再拖点写 FFD'))
+    return false
+  }
+  useSelectionStore.getState().select({
+    kind: 'attachment',
+    slot: mask.slot,
+    attachment: mask.attachment,
+    vertices: [index],
+    vertex: index
+  })
+  drag = {
+    ...IDLE,
+    kind: 'vertex',
+    slot: mask.slot,
+    attachment: mask.attachment,
+    vertex: index,
+    vertices: [index],
+    startWorld: { ...world },
+    uvField: null,
+    uvFields: []
+  }
+  storeHandler.begin(t('编辑遮罩 FFD'))
+  host.status(t('拖动遮罩控制点写入 FFD 帧（当前 {0}s）；插点 / 删点对所有帧生效', [host.time]))
+  return true
+}
+
+function maskPointerDown(host: ToolHost, info: PointerInfo): boolean {
+  const animating = host.mode === 'animate'
   const selection = useSelectionStore.getState()
   const slot = selection.slot
   if (!slot) {
@@ -574,6 +629,11 @@ function maskPointerDown(host: ToolHost, info: PointerInfo): boolean {
   }
   const draftPath = host.scene.state.pendingMaskPath
   if (draftPath) {
+    // 草稿只用于新建遮罩：Animate 态不能新建，已有遮罩的拖点 / 插点 / 删点走后面的分支
+    if (animating) {
+      host.status(t('新建遮罩需要完成草稿：切到准备状态继续绘制（Esc 可取消草稿）'))
+      return true
+    }
     if (draftPath.slot !== slot) {
       host.status(t('正在给另一个插槽画遮罩：先点回起点 / 右键闭合，或 Esc 取消'))
       return true
@@ -631,13 +691,24 @@ function maskPointerDown(host: ToolHost, info: PointerInfo): boolean {
         }
         return true
       }
+
+      if (animating) {
+        beginMaskFfdDrag(host, mask, index, info.world)
+        return true
+      }
+
+      const grab = findAttachment(useProjectStore.getState().document, mask.slot, mask.attachment)
+      const grabPoint = grab?.type === 'clipping' ? grab.vertices[index] : null
+      const press = host.scene.worldToSlotBoneLocal(mask.slot, info.world)
       drag = {
         ...IDLE,
         kind: 'mask-point',
         slot: mask.slot,
         attachment: mask.attachment,
         vertex: index,
-        lastWorld: { ...info.world }
+        lastWorld: { ...info.world },
+        maskGrabLocal: grabPoint ? { x: grabPoint.x, y: grabPoint.y } : { ...info.world },
+        maskGrabPointer: press ? { ...press } : { ...info.world }
       }
       storeHandler.begin(t('移动遮罩控制点'))
       host.status(t('已选中遮罩控制点 #{0}：拖动移动，Delete 删除', [index + 1]))
@@ -667,14 +738,22 @@ function maskPointerDown(host: ToolHost, info: PointerInfo): boolean {
       host.scene.setViewState({
         maskPoint: { slot: mask.slot, attachment: mask.attachment, index: indexAfterInsert }
       })
-      // 插入后直接进入拖拽，手不用松开就能把新点挪到想要的位置
+      // 插入后直接进入拖拽，手不用松开就能把新点挪到想要的位置。
+      // Animate 态与拖已有点一致：写当前帧的 FFD；Setup 态改的是绑定点集。
+      if (animating) {
+        beginMaskFfdDrag(host, mask, indexAfterInsert, info.world)
+        return true
+      }
+      const press = host.scene.worldToSlotBoneLocal(mask.slot, info.world)
       drag = {
         ...IDLE,
         kind: 'mask-point',
         slot: mask.slot,
         attachment: mask.attachment,
         vertex: indexAfterInsert,
-        lastWorld: { ...info.world }
+        lastWorld: { ...info.world },
+        maskGrabLocal: { ...local },
+        maskGrabPointer: press ? { ...press } : { ...info.world }
       }
       storeHandler.begin(t('移动遮罩控制点'))
       host.status(t('已在遮罩边上插入控制点：拖动调整，Delete 删除'))
@@ -687,7 +766,11 @@ function maskPointerDown(host: ToolHost, info: PointerInfo): boolean {
     return true
   }
 
-  // 没有选中遮罩 = 新建一个多边形草稿
+  // 没有选中遮罩 = 新建一个多边形草稿（绑定数据，仅 Pose）
+  if (animating) {
+    host.status(t('Animate 态不能新建遮罩：切到准备状态绘制；已有遮罩可以直接拖点写 FFD'))
+    return true
+  }
   host.scene.setViewState({
     pendingMaskPath: { slot, target: '', points: [{ ...info.world }], cursor: { ...info.world }, baseCount: 0 },
     hoveredDisplay: null,
@@ -2082,8 +2165,13 @@ function moveActiveDrag(host: ToolHost, info: PointerInfo): void {
     const local = host.scene.worldToSlotBoneLocal(drag.slot, info.world)
     if (!local) return
     const store = useProjectStore.getState()
+    // 按「指针位移」移动绑定点：抓住时不会跳到光标下，已有 FFD 偏移也不会被吃掉
+    const point = {
+      x: drag.maskGrabLocal.x + (local.x - drag.maskGrabPointer.x),
+      y: drag.maskGrabLocal.y + (local.y - drag.maskGrabPointer.y)
+    }
     store.updateSilent((draft) => {
-      setClippingPoint(draft, drag.slot, drag.attachment, drag.vertex, local)
+      setClippingPoint(draft, drag.slot, drag.attachment, drag.vertex, point)
     })
     host.scene.setDocument(store.document, host.selection.skin)
     host.scene.refresh()

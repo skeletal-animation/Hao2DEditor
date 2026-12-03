@@ -381,7 +381,7 @@ export function registerMaskCommands(): void {
       name: 'insertMaskPoint',
       title: '插入遮罩控制点',
       description:
-        '在指定控制点之后插入一个点（index = -1 表示插到最前）。会清掉该遮罩旧 FFD 轨道。point 是插槽骨骼局部坐标',
+        '在指定控制点之后插入一个点（index = -1 表示插到最前）。会按新下标重映射该遮罩的 FFD 轨道（保留动画）。point 是插槽骨骼局部坐标',
       args: {
         slot: { type: 'string', description: '插槽名', required: true },
         attachment: { type: 'string', description: '遮罩附件名', required: true },
@@ -419,7 +419,7 @@ export function registerMaskCommands(): void {
     {
       name: 'deleteMaskPoint',
       title: '删除遮罩控制点',
-      description: '删除遮罩的一个控制点（至少保留 3 个）。会清掉该遮罩旧 FFD 轨道',
+      description: '删除遮罩的一个控制点（至少保留 3 个）。会按新下标重映射该遮罩的 FFD 轨道（保留动画）',
       args: {
         slot: { type: 'string', description: '插槽名', required: true },
         attachment: { type: 'string', description: '遮罩附件名', required: true },

@@ -1102,15 +1102,53 @@ export function setClippingPoint(
   return true
 }
 
-/**
- * 遮罩控制点数量变化时清掉对应的 FFD 轨道。
- * deform 偏移按顶点下标对齐，点一插一删，旧 offsets 会整体错位（表现是遮罩越播越歪）。
- */
+/** 整体替换多边形（点数变了）时清掉 FFD 轨道：点序无法一一对应，保留反而会错位 */
 function clearClippingDeformTracks(doc: EditorDocument, slotName: string, attachmentName: string): void {
   for (const animation of doc.animations) {
     animation.deforms = animation.deforms.filter(
       (track) => !(track.slot === slotName && track.attachment === attachmentName)
     )
+  }
+}
+
+/**
+ * 遮罩控制点数量变化后重映射对应的 FFD 轨道。
+ *
+ * deform 偏移按顶点下标对齐：插入点要把新点对应的一对零插到 offsets 里，
+ * 删除点要把那对值去掉，后面的点才会带着自己的偏移一起挪，而不是整体错位。
+ * （早先这里是整条轨道直接删掉——安全但会把已有的遮罩动画一起丢掉。）
+ */
+function remapClippingDeformTracks(
+  doc: EditorDocument,
+  slotName: string,
+  attachmentName: string,
+  at: number,
+  delta: 1 | -1
+): void {
+  for (const animation of doc.animations) {
+    for (const track of animation.deforms) {
+      if (track.slot !== slotName || track.attachment !== attachmentName) continue
+      for (const frame of track.frames) {
+        if (delta > 0) {
+          // 插在轨道覆盖范围之前：整段偏移随下标一起后移
+          if (at < frame.vertexOffset) {
+            frame.vertexOffset += 1
+            continue
+          }
+          const offset = (at - frame.vertexOffset) * 2
+          // 新点落在帧尾部之外时先补零，保证 offsets 与顶点数对齐
+          while (frame.offsets.length < offset) frame.offsets.push(0)
+          frame.offsets.splice(offset, 0, 0, 0)
+        } else {
+          if (at < frame.vertexOffset) {
+            frame.vertexOffset -= 1
+            continue
+          }
+          const offset = (at - frame.vertexOffset) * 2
+          if (offset + 1 < frame.offsets.length) frame.offsets.splice(offset, 2)
+        }
+      }
+    }
   }
 }
 
@@ -1128,7 +1166,7 @@ export function insertClippingPoint(
   const at = Math.max(0, Math.min(attachment.vertices.length, index + 1))
   attachment.vertices.splice(at, 0, { x: point.x, y: point.y, weights: [] })
   attachment.hull = attachment.vertices.length
-  clearClippingDeformTracks(doc, slotName, attachmentName)
+  remapClippingDeformTracks(doc, slotName, attachmentName, at, 1)
   return true
 }
 
@@ -1146,7 +1184,7 @@ export function deleteClippingPoint(
   if (index < 0 || index >= attachment.vertices.length) return false
   attachment.vertices.splice(index, 1)
   attachment.hull = attachment.vertices.length
-  clearClippingDeformTracks(doc, slotName, attachmentName)
+  remapClippingDeformTracks(doc, slotName, attachmentName, index, -1)
   return true
 }
 

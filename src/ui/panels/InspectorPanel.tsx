@@ -2048,7 +2048,7 @@ export default function InspectorPanel({ onStatus = () => undefined }: Inspector
                   ])}
                 </p>
                 <p className="text-3xs leading-relaxed text-content-lo/80">
-                  {t('Animate 态用顶点工具（D）拖这些控制点写 FFD 关键帧')}
+                  {t('Animate 态用遮罩工具（N）或顶点工具（D）拖这些控制点写 FFD 关键帧；插点 / 删点改的是所有帧共用的点集')}
                 </p>
                 <div className="flex gap-1">
                   <button
@@ -2057,7 +2057,11 @@ export default function InspectorPanel({ onStatus = () => undefined }: Inspector
                     onClick={() => {
                       tools.setTool('mask')
                       selection.selectAttachment(slot.name, attachment.name)
-                      onStatus(t('遮罩工具：点边线插入点；拖点移动；Delete 删除；点空白取消选中'))
+                      onStatus(
+                        mode === 'pose'
+                          ? t('遮罩工具：点边线插入点；拖点移动；Delete 删除；点空白取消选中')
+                          : t('遮罩工具：拖点写 FFD 帧（只影响当前帧）；插点 / 删点对所有帧生效')
+                      )
                     }}
                   >
                     {t('编辑遮罩点')}
@@ -2141,7 +2145,7 @@ export default function InspectorPanel({ onStatus = () => undefined }: Inspector
                   onClick={() => {
                     // 转为遮罩改的是绑定数据：Animate 态不要偷偷写 setup
                     if (mode !== 'pose') {
-                      onStatus(t('切到 Pose 状态才能把附件转为遮罩'))
+                      onStatus(t('切到准备状态才能把附件转为遮罩'))
                       return
                     }
                     let converted = false

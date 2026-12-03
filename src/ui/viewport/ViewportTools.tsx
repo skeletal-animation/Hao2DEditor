@@ -73,7 +73,7 @@ function editTools(): EditToolItem[] {
       label: t('遮罩工具'),
       key: 'N',
       icon: Pentagon,
-      hint: t('多边形遮罩：空白插槽单击加点、点回起点 / 右键闭合；已有遮罩时点边线插点、拖点移动、Delete 删除（仅 Pose 态）')
+      hint: t('多边形遮罩：准备状态空白插槽单击加点、点回起点 / 右键闭合；两种状态都能点边线插点、Delete 删点（改所有帧）；Animate 态拖点写 FFD 帧（只影响当前帧）')
     }
   ]
 }
@@ -145,11 +145,14 @@ export default function ViewportTools({
   const setGizmo = useToolStore((s) => s.setGizmo)
   /**
    * Animate 状态隐藏绑定期工具（绑骨骼 / 权重刷——它们改的是绑定姿态），
-   * 但 **顶点工具要保留**：动画态拖顶点写的是 deform 关键帧，是正当的动画编辑操作。
+   * 但 **顶点工具与遮罩工具要保留**：动画态拖顶点 / 拖遮罩控制点写的是 deform 关键帧，
+   * 都是正当的动画编辑操作（遮罩的多边形点集本身仍只在 Pose 改）。
    */
   const allEditTools = editTools()
   const visibleEditTools =
-    mode === 'animate' ? allEditTools.filter((item) => item.id === 'select' || item.id === 'ffd') : allEditTools
+    mode === 'animate'
+      ? allEditTools.filter((item) => item.id === 'select' || item.id === 'ffd' || item.id === 'mask')
+      : allEditTools
   const views = vertexToolViews()
 
   const buttonClass =
