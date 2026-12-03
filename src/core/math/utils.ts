@@ -37,11 +37,15 @@ export function wrapAngle(deg: number): number {
   return a
 }
 
+/**
+ * 最短弧角度差。只给约束求解这类「朝目标转最近的一侧」的场合用；
+ * 关键帧采样已改为 Spine 式的字面线性插值（见 `sampleAngle`），不要再走这里。
+ */
 export function angleDiff(from: number, to: number): number {
   return wrapAngle(to - from)
 }
 
-/** 沿最短弧插值（对齐 Unity 端 Hao2D 运行时 Skeleton.LerpAngle） */
+/** 最短弧角度插值：给约束求解等「取最近一侧」的场合用，不用于关键帧采样 */
 export function lerpAngle(a: number, b: number, t: number): number {
   return a + angleDiff(a, b) * t
 }

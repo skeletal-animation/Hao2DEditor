@@ -3,7 +3,7 @@ import { importSpine } from '@importers/spine'
 import { parseSpineAtlas } from '@importers/atlasSpine'
 import { mapRegionRelativeUvs, regionUvs } from '@importers/uv'
 import type { AtlasRegion } from '@importers/uv'
-import { MAX_ANGLE_SPAN, bakeSpineAnimations, markSteppedScalar, markSteppedVec2, simplifyScalar, simplifyVec2, wrapRotateKeys } from '@importers/spineBake'
+import { MAX_ANGLE_SPAN, bakeSpineAnimations, markSteppedScalar, markSteppedVec2, simplifyScalar, simplifyVec2, unwrapBakedRotations, wrapRotateKeys } from '@importers/spineBake'
 import { buildRuntimeMaps } from '@core/model/asset'
 import { expandDrawOrder, importDragonBones } from '@importers/dragonBones'
 import { dbTextureNames, parseDbTextureJson } from '@importers/dragonBonesAtlas'
@@ -521,6 +521,26 @@ describe('Spine 烘焙后处理：阶跃还原与关键帧简化', () => {
     for (let i = 0; i + 1 < kept.length; i++) {
       expect(Math.abs(kept[i + 1].value - kept[i].value)).toBeLessThanOrEqual(MAX_ANGLE_SPAN)
     }
+  })
+
+  it('烘焙后的 IK 旋转跨 ±180 时接回连续角（-178.316 → 164.958 不能转一圈）', () => {
+    const baked = [
+      { time: 0, value: -178.316 },
+      { time: 1 / 30, value: 164.958 }
+    ]
+    const unwrapped = unwrapBakedRotations(baked, 164.958)
+    expect(unwrapped).not.toBe(baked)
+    expect(Math.abs(unwrapped[1].value - unwrapped[0].value)).toBeCloseTo(16.726, 3)
+    // 每一帧仍是同一个姿态（模 360 等价）
+    for (let i = 0; i < baked.length; i++) {
+      expect(((unwrapped[i].value - baked[i].value) % 360 + 360) % 360).toBeLessThan(1e-6)
+    }
+  })
+
+  it('真转整圈的烘焙轨道不丢圈数', () => {
+    const spin = [0, 90, 180, -90, 0].map((value, i) => ({ time: i / 4, value }))
+    const unwrapped = unwrapBakedRotations(spin, 0)
+    expect(unwrapped.map((k) => k.value)).toEqual([0, 90, 180, 270, 360])
   })
 
   it('wrapRotateKeys：rotate 取值按最短弧连续化（337.8 → -22.2，不再跨过 180°）', () => {

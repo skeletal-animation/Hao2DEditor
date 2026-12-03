@@ -9,6 +9,7 @@ import {
   TextureAtlas
 } from '@esotericsoftware/spine-core'
 import type { Bone, BoneData, ConstraintData, SkeletonData } from '@esotericsoftware/spine-core'
+import { wrapAngle } from '@core/math/utils'
 import { PPU } from './uv'
 import { normalizeLegacyAnimations } from './spineLegacyCurves'
 import type { SpineCurveKeyframe, SpineJson } from './spineTypes'
@@ -383,6 +384,31 @@ export function simplifyVec2(keys: BakedVec2Key[], eps: number): BakedVec2Key[] 
  * 播放时该段被当成反转，第 19 帧读出 -53.5°（正确值 306.5°）。
  */
 export const MAX_ANGLE_SPAN = 180
+
+/**
+ * 把烘焙出来的旋转轨道**连续化**：每一帧取与前一帧等价、且差值落在 (-180°, 180°] 的角度。
+ *
+ * 逐帧采样的是 IK / 变换约束反解回来的局部角（`resolveLocal` 里的 `atan2`），
+ * 天然落在 (-180°, 180°]，跨过 ±180 边界时相邻两帧会出现 `-178.316 → 164.958`
+ * 这种 343° 的字面跨度 —— **姿态没错，数值表示断了**。以前采样走最短弧会自动按
+ * -16.7° 处理；改成 Spine 式字面线性插值后就会整圈甩出去。
+ *
+ * 这里按等价角接回连续值，真转整圈的动画会被接成 0 → 90 → 180 → 270 → 360，
+ * 不会被抹平。以 setup 角为起点接，保证「本来是常量」的轨道仍能与 setup 比出来。
+ */
+export function unwrapBakedRotations(keys: BakedScalarKey[], setupRotation: number): BakedScalarKey[] {
+  let previous = setupRotation
+  let changed: BakedScalarKey[] | null = null
+  for (let i = 0; i < keys.length; i++) {
+    const value = previous + wrapAngle(keys[i].value - previous)
+    if (Math.abs(value - keys[i].value) > 1e-9) {
+      if (!changed) changed = keys.slice()
+      changed[i] = { ...keys[i], value }
+    }
+    previous = value
+  }
+  return changed ?? keys
+}
 
 /**
  * 简化（单值）：中间点都落在「锚点 → 终点」直线上（误差 ≤ eps）就丢掉。
@@ -893,6 +919,8 @@ function bakeOnce(
       for (const track of boneTracks.values()) {
         markSteppedVec2(track.translate, 0.1)
         markSteppedVec2(track.scale, 1)
+        // 先接回连续角（IK 反解会跨 ±180），再阶梯化 / 简化，否则跨度判定按 343° 算
+        track.rotate = unwrapBakedRotations(track.rotate, setupById.get(track.bone)?.rotation ?? 0)
         markSteppedScalar(track.rotate, 60)
         markSteppedVec2(track.shear, 60)
         track.translate = simplifyVec2(track.translate, 1e-4)

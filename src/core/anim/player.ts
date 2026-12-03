@@ -1,4 +1,4 @@
-import { clamp01, lerpAngle } from '../math/utils'
+import { clamp01, lerp } from '../math/utils'
 import { lastKeyframeTime } from '../model/animation'
 import type { AnimData, ConstraintAnim, EventKeyframe, FloatKeyframe, SlotAnim } from '../model/animation'
 import { curvePercent, sampleAngle, sampleColor, sampleDeformIndex, sampleDrawOrderIndex, sampleInt, sampleNumber, sampleVec2 } from './interpolation'
@@ -574,7 +574,8 @@ export class AnimationPlayer {
   }
 
   /**
-   * 交叉淡化：position / scale / color 线性插值，rotation / shear 走最短弧，
+   * 交叉淡化：与 Spine 的 `AnimationState` 混合同口径，全部按字面值线性插值
+   * （rotation / shear 不再走最短弧，否则 0° → 360° 的段在混合时会少转一圈）；
    * 离散量（显示下标 / 可见性 / 绘制顺序）按 k < 0.5 硬切。
    */
   private blendInto(a: PoseBuffer, b: PoseBuffer, k: number): void {
@@ -584,9 +585,9 @@ export class AnimationPlayer {
       sk.localPos[i * 2 + 1] = a.pos[i * 2 + 1] + (b.pos[i * 2 + 1] - a.pos[i * 2 + 1]) * k
       sk.localScale[i * 2] = a.scale[i * 2] + (b.scale[i * 2] - a.scale[i * 2]) * k
       sk.localScale[i * 2 + 1] = a.scale[i * 2 + 1] + (b.scale[i * 2 + 1] - a.scale[i * 2 + 1]) * k
-      sk.localRot[i] = lerpAngle(a.rot[i], b.rot[i], k)
-      sk.localShear[i * 2] = lerpAngle(a.shear[i * 2], b.shear[i * 2], k)
-      sk.localShear[i * 2 + 1] = lerpAngle(a.shear[i * 2 + 1], b.shear[i * 2 + 1], k)
+      sk.localRot[i] = lerp(a.rot[i], b.rot[i], k)
+      sk.localShear[i * 2] = lerp(a.shear[i * 2], b.shear[i * 2], k)
+      sk.localShear[i * 2 + 1] = lerp(a.shear[i * 2 + 1], b.shear[i * 2 + 1], k)
     }
     const discrete = k < 0.5 ? a : b
     for (let i = 0; i < sk.slotCount; i++) {

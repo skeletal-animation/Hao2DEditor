@@ -9,7 +9,6 @@ import type { BoneData, AttachmentData, RGBA, VertexWeight } from '@core/model/t
 import { AttachmentType, BlendMode } from '@core/model/types'
 import { Easing } from '@core/model/animation'
 import type { AnimData, BoneAnim, FloatKeyframe, SlotAnim, DeformAnim, ConstraintAnim, DrawOrderKeyframe } from '@core/model/animation'
-import { angleDiff } from '@core/math/utils'
 import { sortConstraints } from '@core/model/constraints'
 import { triangulateFromHull } from '@core/mesh/triangulate'
 import type { SpineJson, SpineBoneJson, SpineSlotJson, SpineSkinJson, SpineAttachmentJson, SpineAnimationJson, SpineCurveKeyframe, SpinePathConstraintJson } from '@importers/spineTypes'
@@ -532,26 +531,14 @@ function buildConstraints(asset: RuntimeAsset): SpineJson['constraints'] {
 // ---------------- 动画 ----------------
 
 /**
- * rotate 通道写 json 前的**连续化**：每一键换成与前一键同方向、跨度落在 (-180°, 180°] 内的等价角。
+ * rotate 通道写 json：直接写「关键帧字面值 − setup 值」。
  *
- * 编辑器/Unity 端 Hao2D 运行时的采样走最短弧（`sampleAngle → lerpAngle`），而官方运行库对 rotate 是
- * **按取值直接线性插值**（`RotateTimeline.apply → getCurveValue`，没有任何环绕处理）。
- * DragonBones 的旋转帧是作者拖出来的**未归一化**值 —— 例如 hair3 的 `-358.05`（≡ +1.95，
- * 本意只是根头发轻轻摆一下）、forearm_r 的 `-186.79`；照字面写进 json，官方库会在两键之间
- * **朝反方向绕一整圈**（实测 hair3 中途 180.91°、forearm_r 偏差 348°，整个角色翻过来）。
- *
- * 逐键按最短弧累积成等价角后，官方库的直线插值与编辑器逐帧严格一致
- * （相邻键差正好是 `angleDiff`，与 `lerpAngle` 同一条曲线）；差 360° 是同一个姿态，
- * 这一步只改数值表示，不改任何一帧的样子。跨度本来就 ≤180° 的轨道一字不动。
+ * 编辑器的角度采样已改成与 Spine 官方运行库同一口径（`RotateTimeline.apply →
+ * getCurveValue` 的普通数值 lerp），所以这里不再按最短弧重排等价角：
+ * 重写会把 `0° → 360°` 变成 `0° → 0°`，把整圈抹掉。
  */
 function continuousRotate(keys: readonly FloatKeyframe[], setupRot: number): number[] {
-  const out: number[] = new Array(keys.length)
-  if (keys.length === 0) return out
-  out[0] = keys[0].value - setupRot
-  for (let i = 1; i < keys.length; i++) {
-    out[i] = out[i - 1] + angleDiff(keys[i - 1].value, keys[i].value)
-  }
-  return out
+  return keys.map((key) => key.value - setupRot)
 }
 
 function buildBoneTimeline(track: BoneAnim, bone: BoneData): SpineAnimationJson['bones'] {

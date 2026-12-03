@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { curvePercent, firstIndexAtOrAfter, lastIndexAtOrBefore, sampleInt, sampleNumber } from '@core/anim/interpolation'
+import {
+  curvePercent,
+  firstIndexAtOrAfter,
+  lastIndexAtOrBefore,
+  sampleAngle,
+  sampleInt,
+  sampleNumber
+} from '@core/anim/interpolation'
 import { Easing } from '@core/model/animation'
 import type { FloatKeyframe } from '@core/model/animation'
 
@@ -103,6 +110,27 @@ describe('关键帧边界的浮点回差', () => {
 
   it('确实在区间内（差 1e-3 秒）仍旧保持前一帧的值', () => {
     expect(sampleNumber(keys, t - 1e-3)).toBe(0)
+  })
+})
+
+describe('sampleAngle：与 Spine 一致的字面线性插值', () => {
+  it('两帧 0° → 360° 转满一圈，不需要插 180° 中间帧', () => {
+    const keys = [key(0, 0), key(1, 360)]
+    expect(sampleAngle(keys, 0)).toBe(0)
+    expect(sampleAngle(keys, 0.25)).toBeCloseTo(90, 6)
+    expect(sampleAngle(keys, 0.5)).toBeCloseTo(180, 6)
+    expect(sampleAngle(keys, 0.75)).toBeCloseTo(270, 6)
+    expect(sampleAngle(keys, 1)).toBe(360)
+  })
+
+  it('负向整圈 0° → -360° 反向转满一圈', () => {
+    const keys = [key(0, 0), key(1, -360)]
+    expect(sampleAngle(keys, 0.5)).toBeCloseTo(-180, 6)
+  })
+
+  it('非整圈跨度也按字面值走：0° → 337.8° 中点 168.9°（Spine 的直线插值）', () => {
+    const keys = [key(0, 0), key(1, 337.8)]
+    expect(sampleAngle(keys, 0.5)).toBeCloseTo(168.9, 6)
   })
 })
 

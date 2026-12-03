@@ -1,4 +1,4 @@
-import { clamp01, lerpAngle } from '../math/utils'
+import { clamp01 } from '../math/utils'
 import { Easing } from '../model/animation'
 import type { ColorKeyframe, Float2Keyframe, FloatKeyframe, IntKeyframe } from '../model/animation'
 import type { RGBA } from '../model/types'
@@ -101,18 +101,15 @@ export function sampleNumber(keys: readonly FloatKeyframe[], time: number): numb
   return from.value + (to.value - from.value) * curvePercent(from.easing, from.curve, t)
 }
 
-/** 角度采样（沿最短弧插值） */
+/**
+ * 角度采样：与 Spine 运行库一致，按关键帧**字面值**插值，不做环绕。
+ *
+ * Spine 的 `RotateTimeline.apply → getRelativeValue → getCurveValue` 就是普通的数值 lerp，
+ * `0° → 360°` 转满一圈，`337.8° → 0°` 是 +22.2° —— 编辑器与预览 / 分发运行库必须同一口径，
+ * 否则同一份动画在编辑器里看是一种转法，导出到 Spine 又变成另一种。
+ */
 export function sampleAngle(keys: readonly FloatKeyframe[], time: number): number | null {
-  const n = keys.length
-  if (n === 0) return null
-  const a = lastIndexAtOrBefore(keys, time)
-  if (a < 0) return null
-  if (a >= n - 1) return keys[n - 1].value
-  const from = keys[a]
-  const to = keys[a + 1]
-  const span = to.time - from.time
-  const t = span <= 0 ? 1 : (time - from.time) / span
-  return lerpAngle(from.value, to.value, curvePercent(from.easing, from.curve, t))
+  return sampleNumber(keys, time)
 }
 
 /** 二维向量采样，写入 out 的指定偏移；返回 false 表示保持不变 */
