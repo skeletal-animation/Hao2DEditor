@@ -418,11 +418,20 @@ export default function DopeSheet(props: DopeSheetProps) {
    * 实际渲染的轨道：先过「智能过滤」（只留选中对象的轨道，分组行与子轨共用同一个
    * `target`，按 target 匹配即可整组保留；事件 / 绘制顺序这类全局轨 target 为空，
    * 过滤时一并隐藏 —— 它们不属于任何对象），再滤掉折叠分组下面的子轨道
+   *
+   * FFD 例外：选中插槽 / display 时，同一插槽下各 display 的 FFD 轨也一起留下。
+   * FFD 轨是 `kind === 'deform'`、`target` 为插槽名、`attachment` 为附件名的独立顶层行，
+   * 只按 `kind === 'slot'` 匹配会把它们全滤掉 —— 选中带 FFD 的 display 却看不到它的 FFD 时间轴。
+   * 这里按插槽放行（不按附件名收窄）：同一插槽下其它 display 的 FFD 也一并显示。
    */
   const visibleTracks = useMemo(() => {
     const scoped =
       smartFilter && filterTarget && filterKind
-        ? tracks.filter((track) => track.kind === filterKind && track.target === filterTarget)
+        ? tracks.filter(
+            (track) =>
+              (track.kind === filterKind && track.target === filterTarget) ||
+              (filterKind === 'slot' && track.kind === 'deform' && track.target === filterTarget)
+          )
         : tracks
     return scoped.filter((track) => !track.parentId || !collapsed.has(track.parentId))
   }, [tracks, collapsed, smartFilter, filterTarget, filterKind])
