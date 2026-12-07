@@ -33,6 +33,15 @@ export class History {
   private past: HistoryEntry[] = []
   private future: HistoryEntry[] = []
   private pending: HistoryEntry | null = null
+  /**
+   * 事务期间是否真的写过文档。
+   *
+   * 很多交互是「按下就 begin、松开就 end」，但按下到松开之间可能**一个字都没改**
+   *（在骨骼上点一下只是选中、在滑杆上点一下没拖动）。这种空事务若照样入栈，
+   * 撤销栈顶就会多出一条「改了和没改一样」的记录 —— 用户按 Ctrl+Z 看不到任何变化，
+   * 以为撤销坏了。所以只有 `markChanged()` 过的 pending 才会在 `end()` 时落成记录。
+   */
+  private pendingChanged = false
 
   constructor(private readonly limit = 80) {}
 
@@ -69,18 +78,35 @@ export class History {
   begin(label: string, before: ProjectSnapshot): void {
     if (this.pending) return
     this.pending = { label, snapshot: clone(before) }
+    this.pendingChanged = false
   }
 
-  /** 连续操作的终点（拖拽 / 批量命令结束）；把整段操作合并成一条记录 */
-  end(): void {
-    if (!this.pending) return
+  /**
+   * 事务期间的写入通知：调用方（`update` / `updateSilent` / `runCommand`）每真正改一次文档就叫一下，
+   * `end()` 据此决定要不要留记录。不在事务里调用没有副作用。
+   */
+  markChanged(): void {
+    if (this.pending) this.pendingChanged = true
+  }
+
+  /**
+   * 连续操作的终点（拖拽 / 批量命令结束）；把整段操作合并成一条记录。
+   * 返回是否真的记了一条 —— 整段没写过文档的空事务直接丢弃，不留空的撤销步。
+   */
+  end(): boolean {
+    if (!this.pending) return false
     const entry = this.pending
+    const changed = this.pendingChanged
     this.pending = null
+    this.pendingChanged = false
+    if (!changed) return false
     this.push(entry.label, entry.snapshot)
+    return true
   }
 
   cancelPending(): void {
     this.pending = null
+    this.pendingChanged = false
   }
 
   /**
@@ -90,10 +116,20 @@ export class History {
   takePending(): ProjectSnapshot | null {
     const pending = this.pending
     this.pending = null
+    this.pendingChanged = false
     return pending ? pending.snapshot : null
   }
 
+  /**
+   * 撤销 / 重做前先把未收尾的事务丢掉。
+   *
+   * 正常情况下 `begin` … `end` 成对出现，走到这里 pending 是空的；一旦某条交互丢了 pointerup
+   * （指针在窗口外松开、组件在拖动中被卸载），pending 会一直挂着，之后所有 `push` 都会被合并掉 ——
+   * 用户看到的就是「随便改了什么，Ctrl+Z 都撤不回去」。撤销本身代表「结束当前操作」，
+   * 所以这里顺手清掉，保证撤销永远按最近一条**真实**编辑走。
+   */
   undo(current: ProjectSnapshot): ProjectSnapshot | null {
+    this.cancelPending()
     const entry = this.past.pop()
     if (!entry) return null
     this.future.push({ label: entry.label, snapshot: clone(current) })
@@ -101,6 +137,7 @@ export class History {
   }
 
   redo(current: ProjectSnapshot): ProjectSnapshot | null {
+    this.cancelPending()
     const entry = this.future.pop()
     if (!entry) return null
     this.past.push({ label: entry.label, snapshot: clone(current) })
@@ -111,6 +148,7 @@ export class History {
     this.past.length = 0
     this.future.length = 0
     this.pending = null
+    this.pendingChanged = false
   }
 
   get depth(): number {

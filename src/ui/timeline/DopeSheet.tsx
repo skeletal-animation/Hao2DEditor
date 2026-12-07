@@ -661,7 +661,6 @@ export default function DopeSheet(props: DopeSheetProps) {
 
       const scale = scaleRef.current
       if (scale) {
-        scale.active = true
         const times =
           scale.mode === 'translate'
             ? scale.originTimes.map((t) => snap(t + (timeAtClientX(event.clientX, scale.map) - scale.startTime)))
@@ -677,6 +676,15 @@ export default function DopeSheet(props: DopeSheetProps) {
                 const factor = (edge - scale.oppositeEdge) / originSpan
                 return scale.originTimes.map((t) => snap(scale.oppositeEdge + (t - scale.oppositeEdge) * factor))
               })()
+        if (!scale.active) {
+          // 吸附回原时间 = 没有真正移动（1px 抖动会被按帧吸附吃回去）：不写文档、不开事务
+          if (times.every((time, index) => time === scale.originTimes[index])) return
+          // 事务推迟到**第一次真正移动**：在 pointerdown 就 begin、pointerup 没移动就不 end 的话，
+          // History.pending 会一直挂着，之后所有写入都被当成「事务中的中间态」合并掉 ——
+          // 表现为「打了关键帧但 Ctrl+Z 撤不掉」。
+          propsRef.current.onBeginDrag()
+        }
+        scale.active = true
         propsRef.current.onSetTimes(scale.selectors.map((selector, index) => ({ selector, time: times[index] })))
         // 选择器随之后移：下一次 move 才能定位到已移动的帧，同时保持选中高亮
         scale.selectors = scale.selectors.map((selector, index) => ({ ...selector, time: times[index] }))
@@ -705,9 +713,15 @@ export default function DopeSheet(props: DopeSheetProps) {
       }
       const drag = dragRef.current
       if (!drag) return
-      drag.active = true
       const delta = timeAtClientX(event.clientX, drag.map) - drag.startTime
       const times = drag.selectors.map((_, index) => snap(drag.originTimes[index] + delta))
+      if (!drag.active) {
+        // 吸附回原时间 = 没有真正移动（单击 / 1px 抖动都算没动）：不写文档、不开事务
+        if (times.every((time, index) => time === drag.originTimes[index])) return
+        // 同样只有真的拖动了才 begin：单击选中关键帧不该留下一个开着的事务
+        propsRef.current.onBeginDrag()
+      }
+      drag.active = true
       propsRef.current.onSetTimes(drag.selectors.map((selector, index) => ({ selector, time: times[index] })))
       // 选择器随之后移：下一次 move 才能定位到已移动的帧，同时保持选中高亮
       drag.selectors = drag.selectors.map((selector, index) => ({ ...selector, time: times[index] }))
@@ -868,7 +882,13 @@ export default function DopeSheet(props: DopeSheetProps) {
     useTimelineStore.getState().setSelectionByBox(false)
     props.onSelectKeys(next)
     if (next.length === 0) return
-    props.onBeginDrag()
+    /*
+     * 这里**不开事务**：pointerdown 只是「点中一帧」（选中 + 定位播放头），
+     * 大多数点击都不拖动，而 pointerup 只在真的移动过时才 end。
+     * 若在此处 begin，单击就会留下一个永远不关的 pending —— History.push 在 pending 期间直接返回，
+     * 之后打的关键帧一条都不进撤销栈（Ctrl+Z 看起来「撤不掉刚打的帧」）。
+     * 真正开始拖动时再 begin（见 pointermove 里的 onBeginDrag）。
+     */
     dragRef.current = {
       selectors: next,
       originTimes: next.map((item) => item.time),
@@ -889,7 +909,7 @@ export default function DopeSheet(props: DopeSheetProps) {
     // 直接读 store 的最新选择态，避免渲染间隙拿到过期数据
     const live = useTimelineStore.getState().selectedKeys
     if (live.length === 0) return
-    props.onBeginDrag()
+    // 与拖动关键帧同样：pointerdown 不开事务，等真正移动了再开（见 pointermove）
     const times = live.map((k) => k.time)
     const minTime = Math.min(...times)
     const maxTime = Math.max(...times)

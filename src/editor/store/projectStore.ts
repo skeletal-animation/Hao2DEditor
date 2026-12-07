@@ -822,6 +822,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     history.push(label, snapshotOf(state))
     const draft = cloneDocument(state.document)
     mutate(draft)
+    // 事务中这次写入会被合并进 pending：通知它「真的改过」，否则 endTransaction 会把整段当成空操作丢掉
+    history.markChanged()
     set({
       document: draft,
       // 草稿要写回骨架列表（下次切换回来才不会丢改动），并重新对齐共享图片池
@@ -841,6 +843,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
      */
     if (mutate(draft) === false) return false
     history.push(label, before)
+    history.markChanged()
     set({
       document: draft,
       // 同 update：草稿写回骨架列表，并重新对齐共享图片池
@@ -855,6 +858,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const state = get()
     const draft = cloneDocument(state.document)
     mutate(draft)
+    // 拖动期间的实时写入不进撤销栈，但要告诉事务「整段确实改过东西」
+    history.markChanged()
     set({
       document: draft,
       skeletons: shareImages(replaceSkeleton(state.skeletons, state.activeSkeleton, draft), state.activeSkeleton)
@@ -866,7 +871,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   endTransaction: () => {
-    history.end()
+    // 空事务（点一下没改任何东西）不入栈，否则撤销栈顶会出现「按了 Ctrl+Z 却毫无变化」的空步
+    if (!history.end()) return
     set({ dirty: true, ...syncFlags(get()) })
   },
 
