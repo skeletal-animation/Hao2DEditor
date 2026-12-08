@@ -1,5 +1,5 @@
 import type { Vec2 } from '@core/math/matrix'
-import { invert, mulPoint, mulVector, trs } from '@core/math/matrix'
+import { invert, mul, mulPoint, mulVector, trs } from '@core/math/matrix'
 import { attachmentGizmoFrame, gizmoGeometry } from '@render/picking'
 import type { GizmoPart, GizmoSpace, ShearEdge } from '@render/picking'
 import { GIZMO_AXIS_LENGTH } from '@render/overlays/boneOverlay'
@@ -1958,11 +1958,19 @@ function dragAttachmentGizmo(host: ToolHost, world: Vec2): void {
  *
  * 每个顶点的落位（与运行期蒙皮的线性混合一致）：
  *   bind  = LOCAL_old · v                    // 拖拽开始时的世界位置
- *   moved = lerp(bind, Δ · bind, w)          // w = 顶点落在被拖骨骼**子树**上的权重和
+ *   moved = bind + Σ_r w_r · (Δ_r · bind - bind)
  *   v'    = inv(LOCAL_new) · moved           // 换回附件局部空间
- * 其中 Δ = Wnew[B] · inv(Wold[B])、LOCAL = W[slotBone] · TRS(att)。
- * w=0 的顶点一点不动，w=1 的随骨骼刚性移动，中间按权重插值。
+ * 其中 Δ_r = Wnew[r] · inv(Wold[r])，r 取**每一根被拖骨骼**（多选时全部参与）；
+ * w_r = 顶点落在 r 子树上的权重和，按「最近的被选祖先」归并 —— 父子同选时顶点只算给子骨骼，
+ * 父骨骼的位移不会被重复叠加。w 全为 0 的顶点一点不动，Σw=1 的随骨骼刚性移动，中间按权重插值。
  */
+
+/** 顶点权重落在某一根被拖骨骼上的份额 */
+export interface CarryWeight {
+  /** 归并到的被拖骨骼下标（权重骨骼自己，或它最近的被选祖先） */
+  root: number
+  weight: number
+}
 
 interface CarryMesh {
   slot: string
@@ -1971,11 +1979,11 @@ interface CarryMesh {
   slotBoneIndex: number
   /** 拖拽开始时的顶点（每次移动都从它重算，避免误差累积） */
   vertices: Vec2[]
-  /** 每个顶点在被拖骨骼子树上的权重和 */
-  weights: number[]
+  /** 每个顶点在各被拖骨骼上的权重（多选时每根骨骼各一份，已按最近的被选祖先归并） */
+  weights: CarryWeight[][]
 }
 
-interface CarrySession {
+export interface CarrySession {
   /**
    * 归属的拖拽会话（用 `drag` **对象身份**比较）。
    *
@@ -1985,35 +1993,70 @@ interface CarrySession {
    * `drag` 本身每段拖拽都是新对象（`drag = {...IDLE, ...}`），身份可靠。
    */
   token: DragSession
-  boneIndex: number
+  /** 参与「网格跟随」的骨骼下标 —— 多选时是全部选中骨骼，各带自己影响的网格 */
+  roots: number[]
   worldBefore: Float32Array
   meshes: CarryMesh[]
 }
 
 let carry: CarrySession | null = null
 
-/** 该骨骼（或其祖先）是否是被拖骨骼 —— 子树里的骨骼刚性跟随，世界增量相同 */
-function inBoneSubtree(
+/**
+ * 权重骨骼归属哪一根被拖骨骼：从它自己往上找，第一个在被拖集合里的祖先（含自身）。
+ * 父子同选时归给子骨骼 —— 子骨骼的世界矩阵已经含父骨骼的变换，不会重复叠加。
+ */
+export function nearestSelectedRoot(
   bones: ReadonlyArray<{ parentIndex: number }>,
   index: number,
-  root: number
-): boolean {
+  roots: ReadonlySet<number>
+): number | undefined {
   let current = index
   for (let guard = 0; guard < bones.length; guard++) {
-    if (current === root) return true
-    if (current < 0 || current >= bones.length) return false
+    if (current < 0 || current >= bones.length) return undefined
+    if (roots.has(current)) return current
     current = bones[current].parentIndex
   }
-  return false
+  return undefined
 }
 
-/** 拖拽开始时抓一份快照：会被骨骼带动的网格 + 它们的原始顶点与权重和 */
-function beginCarry(host: ToolHost, boneName: string, token: DragSession): CarrySession | null {
+/**
+ * 顶点落位的混合：`bind + Σ_r w_r · (Δ_r · bind - bind)`。
+ *
+ * 每根被拖骨骼各自有一个世界增量 Δ_r；同一个顶点挂在几根骨骼上就按各自权重叠加，
+ * 权重和为 0 时原样返回。抽成纯函数方便单测（多选叠加是这套「网格跟随」最容易错的一步）。
+ */
+export function blendCarriedPoint(
+  bind: Vec2,
+  entries: ReadonlyArray<CarryWeight>,
+  deltas: ReadonlyMap<number, Float32Array>
+): Vec2 {
+  let x = bind.x
+  let y = bind.y
+  for (const entry of entries) {
+    const delta = deltas.get(entry.root)
+    if (!delta) continue
+    const p = mulPoint(delta, bind)
+    x += (p.x - bind.x) * entry.weight
+    y += (p.y - bind.y) * entry.weight
+  }
+  return { x, y }
+}
+
+/** 拖拽开始时抓一份快照：会被骨骼带动的网格 + 它们的原始顶点与按骨骼分的权重 */
+export function beginCarry(
+  host: ToolHost,
+  boneNames: ReadonlyArray<string>,
+  token: DragSession
+): CarrySession | null {
   const bundle = host.scene.runtime
   if (!bundle) return null
-  const root = bundle.boneIndex[boneName]
-  if (root === undefined) return null
   const bones = bundle.asset.bones
+  const roots = new Set<number>()
+  for (const name of boneNames) {
+    const index = bundle.boneIndex[name]
+    if (index !== undefined) roots.add(index)
+  }
+  if (roots.size === 0) return null
   const doc = useProjectStore.getState().document
   const meshes: CarryMesh[] = []
 
@@ -2024,17 +2067,24 @@ function beginCarry(host: ToolHost, boneName: string, token: DragSession): Carry
       const slotBoneIndex = bundle.asset.slots[slotIndex]?.boneIndex ?? -1
       for (const attachment of skinSlot.attachments) {
         if (attachment.vertices.length === 0) continue
-        const weights: number[] = []
+        const weights: CarryWeight[][] = []
         let affected = false
         for (const vertex of attachment.vertices) {
-          let sum = 0
+          // 同一个顶点可能同时挂在多根被拖骨骼上：按归并后的根分别累加
+          const byRoot = new Map<number, number>()
           for (const weight of vertex.weights) {
             const index = bundle.boneIndex[weight.bone]
             if (index === undefined) continue
-            if (inBoneSubtree(bones, index, root)) sum += weight.weight
+            const root = nearestSelectedRoot(bones, index, roots)
+            if (root === undefined) continue
+            byRoot.set(root, (byRoot.get(root) ?? 0) + weight.weight)
           }
-          weights.push(sum)
-          if (sum > 1e-6) affected = true
+          const entries: CarryWeight[] = []
+          for (const [root, weight] of byRoot) {
+            if (weight > 1e-6) entries.push({ root, weight })
+          }
+          weights.push(entries)
+          if (entries.length > 0) affected = true
         }
         if (!affected) continue
         meshes.push({
@@ -2048,12 +2098,11 @@ function beginCarry(host: ToolHost, boneName: string, token: DragSession): Carry
     }
   }
   if (meshes.length === 0) return null
-  return { token, boneIndex: root, worldBefore: Float32Array.from(bundle.skeleton.world), meshes }
+  return { token, roots: [...roots], worldBefore: Float32Array.from(bundle.skeleton.world), meshes }
 }
 
 /** 按当前骨骼姿态重算网格顶点（每次移动都从快照重算，幂等） */
-function applyCarry(host: ToolHost): void {
-  const session = carry
+export function applyCarry(host: ToolHost, session: CarrySession | null = carry): void {
   const bundle = host.scene.runtime
   if (!session || !bundle) return
   const world = bundle.skeleton.world
@@ -2061,7 +2110,12 @@ function applyCarry(host: ToolHost): void {
 
   const slice = (buffer: Float32Array, index: number): Float32Array =>
     buffer.subarray(index * 16, index * 16 + 16)
-  const invWoldRoot = invert(slice(session.worldBefore, session.boneIndex))
+  // 每根被拖骨骼的世界增量 Δ_r = Wnew[r] · inv(Wold[r])（顶点按权重混合这些增量）
+  const deltas = new Map<number, Float32Array>()
+  for (const root of session.roots) {
+    if ((root + 1) * 16 > world.length) return
+    deltas.set(root, mul(slice(world, root), invert(slice(session.worldBefore, root))))
+  }
 
   // 先算，确认真有变化再写 —— 免得每帧都触发一次文档更新 + 重编译
   const updates: Array<{ slot: string; attachment: string; positions: Vec2[] }> = []
@@ -2082,25 +2136,23 @@ function applyCarry(host: ToolHost): void {
     )
     const invAttTrs = invert(attTrs)
     const oldLocal = slice(session.worldBefore, mesh.slotBoneIndex)
-    const newLocal = slice(world, mesh.slotBoneIndex)
-    const invWnewRoot = invert(slice(world, mesh.slotBoneIndex))
+    const invLocalNew = invert(slice(world, mesh.slotBoneIndex))
 
     const positions: Vec2[] = []
     let changed = false
     attachment.vertices.forEach((vertex, i) => {
-      const w = mesh.weights[i] ?? 0
+      const entries = mesh.weights[i]
       const source = mesh.vertices[i]
-      if (w <= 1e-6 || !source) {
+      if (!source || !entries || entries.length === 0) {
         positions.push({ x: vertex.x, y: vertex.y })
         return
       }
       // bind = LOCAL_old · v
       const bind = mulPoint(oldLocal, mulPoint(attTrs, source))
-      // Δ · bind = Wnew[B] · inv(Wold[B]) · bind
-      const moved = mulPoint(slice(world, session.boneIndex), mulPoint(invWoldRoot, bind))
-      const mixed = { x: bind.x + (moved.x - bind.x) * w, y: bind.y + (moved.y - bind.y) * w }
-      // v' = inv(LOCAL_new) · mixed
-      const next = mulPoint(invAttTrs, mulPoint(invWnewRoot, mixed))
+      // moved = bind + Σ_r w_r · (Δ_r · bind - bind)
+      const moved = blendCarriedPoint(bind, entries, deltas)
+      // v' = inv(LOCAL_new) · moved
+      const next = mulPoint(invAttTrs, mulPoint(invLocalNew, moved))
       if (Math.abs(next.x - vertex.x) > 1e-7 || Math.abs(next.y - vertex.y) > 1e-7) changed = true
       positions.push(next)
     })
@@ -2133,7 +2185,10 @@ function beginCarryIfNeeded(host: ToolHost): void {
     return
   }
   if (carry && carry.token === drag) return
-  carry = beginCarry(host, drag.bone, drag)
+  // 多选时每一根选中骨骼都要带着自己影响的网格走；抓的那根无论如何都在
+  const names = drag.bones.map((item) => item.name)
+  if (!names.includes(drag.bone)) names.push(drag.bone)
+  carry = beginCarry(host, names, drag)
 }
 
 export function toolPointerMove(host: ToolHost, info: PointerInfo): void {

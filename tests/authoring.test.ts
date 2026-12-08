@@ -1,5 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { baseBrushMode, brushModeFor, weightTargetBoneFor, wrapDegrees } from '@editor/tools/authoringTools'
+import {
+  applyCarry,
+  baseBrushMode,
+  beginCarry,
+  blendCarriedPoint,
+  brushModeFor,
+  nearestSelectedRoot,
+  weightTargetBoneFor,
+  wrapDegrees
+} from '@editor/tools/authoringTools'
+import type { ToolHost } from '@editor/tools/authoringTools'
+import { buildRuntime } from '@editor/runtime'
+import { useProjectStore } from '@editor/store/projectStore'
+import { trs } from '@core/math/matrix'
 import { useSelectionStore } from '@editor/store/selectionStore'
 import {
   createGridMesh,
@@ -11,7 +24,7 @@ import {
   signedArea,
   triangulatePolygon
 } from '@core/mesh/triangulate'
-import { createEmptyDocument } from '@core/model/authoring'
+import { createAuthoringBone, createEmptyDocument } from '@core/model/authoring'
 import type { AuthoringAnimData } from '@core/model/authoring'
 import { Easing } from '@core/model/animation'
 import {
@@ -1443,6 +1456,43 @@ describe('骨骼多选', () => {
     expect(wrapDegrees(180)).toBe(-180)
   })
 
+  it('nearestSelectedRoot：权重归给最近的被选祖先，父子同选时不会重复叠加父骨骼的增量', () => {
+    // 0 → 1 → 2 一条链
+    const bones = [{ parentIndex: -1 }, { parentIndex: 0 }, { parentIndex: 1 }]
+    const both = new Set([0, 1])
+    expect(nearestSelectedRoot(bones, 2, both)).toBe(1)
+    expect(nearestSelectedRoot(bones, 1, both)).toBe(1)
+    expect(nearestSelectedRoot(bones, 0, both)).toBe(0)
+    // 只选父骨骼：整棵子树都归它（世界增量相同）
+    expect(nearestSelectedRoot(bones, 2, new Set([0]))).toBe(0)
+    // 没有任何被选祖先：这根权重不参与网格跟随
+    expect(nearestSelectedRoot(bones, 2, new Set([9]))).toBeUndefined()
+  })
+
+  it('blendCarriedPoint：多根被拖骨骼的增量按顶点权重叠加，权重为 1 时刚性跟随', () => {
+    const bind = { x: 10, y: 20 }
+    const deltas = new Map<number, Float32Array>([
+      [0, trs(4, 0, 0, 1, 1)],
+      [3, trs(0, 8, 0, 1, 1)]
+    ])
+    // 只挂在 0 上的一半权重
+    expect(blendCarriedPoint(bind, [{ root: 0, weight: 0.5 }], deltas)).toEqual({ x: 12, y: 20 })
+    // 同时挂在两根选中骨上：各取一半，两个增量的中值
+    const mixed = blendCarriedPoint(
+      bind,
+      [
+        { root: 0, weight: 0.5 },
+        { root: 3, weight: 0.5 }
+      ],
+      deltas
+    )
+    expect(mixed.x).toBeCloseTo(12)
+    expect(mixed.y).toBeCloseTo(24)
+    // 没有参与拖拽的权重：顶点原样不动
+    expect(blendCarriedPoint(bind, [], deltas)).toEqual(bind)
+    expect(blendCarriedPoint(bind, [{ root: 7, weight: 1 }], deltas)).toEqual(bind)
+  })
+
 })
 
 describe('权重工具的目标骨骼（选顶点后仍要能看出在改哪根骨骼）', () => {
@@ -1789,6 +1839,108 @@ describe('权重交换 / 复制粘贴（Spine 的 Swap、ctrl+C / ctrl+V）', ()
     expect(weightClipboardSize()).toBe(0)
     mesh.vertices[1].weights = [{ bone: 'arm', weight: 1 }]
     expect(pasteVertexWeights(doc, 's', 'a', [1])).toBe(0)
+  })
+})
+
+describe('Pose 工具多选拖骨骼：网格跟随覆盖所有选中骨骼', () => {
+  /** root 下挂 a / b 两根骨；网格三个顶点分别只挂 a、只挂 b、各一半 */
+  function weightedDoc() {
+    const doc = createEmptyDocument('t')
+    doc.bones.push(
+      createAuthoringBone({ name: 'root' }),
+      createAuthoringBone({ name: 'a', parent: 'root', localPosition: { x: -1, y: 0 } }),
+      createAuthoringBone({ name: 'b', parent: 'root', localPosition: { x: 1, y: 0 } })
+    )
+    doc.slots.push(createAuthoringSlot({ name: 's', bone: 'root', attachment: 'm' }))
+    doc.skins[0].slots.push({
+      slot: 's',
+      attachments: [
+        createAuthoringAttachment({
+          name: 'm',
+          type: 'mesh',
+          vertices: [
+            { x: 0, y: 0, weights: [{ bone: 'a', weight: 1 }] },
+            { x: 0, y: 0, weights: [{ bone: 'b', weight: 1 }] },
+            {
+              x: 0,
+              y: 0,
+              weights: [
+                { bone: 'a', weight: 0.5 },
+                { bone: 'b', weight: 0.5 }
+              ]
+            }
+          ],
+          uvs: [0, 0, 1, 0, 0, 1],
+          triangles: [0, 1, 2]
+        })
+      ]
+    })
+    return doc
+  }
+
+  function hostFor(bundle: ReturnType<typeof buildRuntime>): ToolHost {
+    return {
+      scene: { runtime: bundle, setDocument: () => {}, refresh: () => {} },
+      selection: { skin: 'default' },
+      tools: { tool: 'pose' },
+      mode: 'pose',
+      time: 0,
+      status: () => {}
+    } as unknown as ToolHost
+  }
+
+  it('a / b 同时选中时，两者的蒙皮都跟着走，混合权重的顶点按权重叠加', () => {
+    const doc = weightedDoc()
+    useProjectStore.setState({ document: doc })
+    const bundle = buildRuntime(doc, 'default')
+    bundle.skeleton.setToSetupPose()
+    bundle.skeleton.updateFk()
+    const host = hostFor(bundle)
+
+    // 拖拽开始：先按当前姿态抓快照（多选 = 两根骨骼都参与）
+    const session = beginCarry(host, ['a', 'b'], {} as never)
+
+    // 之后各走各的：a 右移 3、b 上移 2
+    const indexA = bundle.boneIndex.a
+    const indexB = bundle.boneIndex.b
+    bundle.skeleton.localPos[indexA * 2] += 3
+    bundle.skeleton.localPos[indexB * 2 + 1] += 2
+    bundle.skeleton.updateFk()
+
+    applyCarry(host, session)
+
+    const mesh = useProjectStore.getState().document.skins[0].slots[0].attachments[0]
+    // 只挂 a：整体右移 3；只挂 b：整体上移 2；各一半：取两者的一半
+    expect(mesh.vertices[0].x).toBeCloseTo(3)
+    expect(mesh.vertices[0].y).toBeCloseTo(0)
+    expect(mesh.vertices[1].x).toBeCloseTo(0)
+    expect(mesh.vertices[1].y).toBeCloseTo(2)
+    expect(mesh.vertices[2].x).toBeCloseTo(1.5)
+    expect(mesh.vertices[2].y).toBeCloseTo(1)
+  })
+
+  it('只选一根时其余骨骼影响的顶点完全不动（与改造前一致）', () => {
+    const doc = weightedDoc()
+    useProjectStore.setState({ document: doc })
+    const bundle = buildRuntime(doc, 'default')
+    bundle.skeleton.setToSetupPose()
+    bundle.skeleton.updateFk()
+    const host = hostFor(bundle)
+
+    const session = beginCarry(host, ['a'], {} as never)
+    const indexA = bundle.boneIndex.a
+    bundle.skeleton.localPos[indexA * 2] += 3
+    bundle.skeleton.updateFk()
+
+    applyCarry(host, session)
+
+    const mesh = useProjectStore.getState().document.skins[0].slots[0].attachments[0]
+    // 只挂 a 的顶点跟着走；只挂 b 的原样不动；各一半的走一半
+    expect(mesh.vertices[0].x).toBeCloseTo(3)
+    expect(mesh.vertices[1].x).toBeCloseTo(0)
+    expect(mesh.vertices[1].y).toBeCloseTo(0)
+    expect(mesh.vertices[2].x).toBeCloseTo(1.5)
+    expect(mesh.vertices[2].y).toBeCloseTo(0)
   })
 })
 
