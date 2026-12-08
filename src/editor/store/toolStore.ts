@@ -204,7 +204,7 @@ export function meshSubtools(): Array<{
     {
       id: 'boundary',
       label: t('自己绘制边界'),
-      hint: t('自己绘制边界：沿着轮廓依次点击（点不能超出图片的 region 框，画的时候只显示 region 框与轮廓，网格与顶点临时隐藏）；点回起点（第一个大圆点）或按右键即收尾闭合（闭合会丢弃原网格点、绑定权重与 FFD 关键帧），闭合后回到「编辑顶点」；点错了按 Ctrl+Z 撤回上一个点（此时 Ctrl+Z 只撤点，不动文档）'),
+      hint: t('沿轮廓依次点击，点回起点或按右键闭合（会清空原网格点、绑定权重与 FFD 关键帧）；Ctrl+Z 撤回上一个点'),
       divider: true
     },
     {

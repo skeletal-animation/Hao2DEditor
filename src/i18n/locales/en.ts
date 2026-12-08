@@ -241,8 +241,8 @@ export const en: Record<string, string> = {
   '删除顶点：点一个顶点把它删掉，引用它的三角形会就地重新三角化补上':
     'Remove vertex: click a vertex to delete it; the triangles referencing it are re-triangulated in place',
   '自己绘制边界': 'Draw boundary yourself',
-  '自己绘制边界：沿着轮廓依次点击（点不能超出图片的 region 框，画的时候只显示 region 框与轮廓，网格与顶点临时隐藏）；点回起点（第一个大圆点）或按右键即收尾闭合（闭合会丢弃原网格点、绑定权重与 FFD 关键帧），闭合后回到「编辑顶点」；点错了按 Ctrl+Z 撤回上一个点（此时 Ctrl+Z 只撤点，不动文档）':
-    'Draw boundary yourself: click along the outline in order (points must stay inside the image region box; while drawing, only the region box and outline are shown and the mesh and vertices are hidden). Click back on the start point (the first large dot) or right-click to close the outline (closing discards the original mesh points, bind weights and FFD keyframes); afterwards you return to "Edit vertices". Clicked wrong? Press Ctrl+Z to undo the last point (in this mode Ctrl+Z only removes points and does not touch the document)',
+  '沿轮廓依次点击，点回起点或按右键闭合（会清空原网格点、绑定权重与 FFD 关键帧）；Ctrl+Z 撤回上一个点':
+    'Click along the outline; click the start point or right-click to close (clears the old mesh points, weights and FFD keyframes); Ctrl+Z removes the last point',
   '自定义布线': 'Custom wiring',
   '自定义布线：从一个顶点按住拖到另一个顶点松手，即可在这两点之间连一条线（沿这条线重新三角化）':
     'Custom wiring: press on one vertex and drag to another, then release to connect the two with a line (re-triangulated along that line)',
