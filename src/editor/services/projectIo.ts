@@ -138,22 +138,67 @@ export function newProject(): IoResult {
  * 上次打开的工程：取最近列表第一条，并确认文件仍然存在。
  * 返回 null 表示没有历史记录、或文件已被移动 / 删除（此时保持空白工程）。
  */
-/** 文件名里不能出现的字符替换掉（项目名会直接当文件名用） */
+/**
+ * 项目名 → 可以直接当**文件 / 文件夹名**的一段（项目名会同时当工程文件名与「创建文件夹」的目录名）。
+ *
+ * 处理的不只是 Windows / POSIX 的非法字符，还包括几个跨平台会踩到的边角：
+ * - 控制字符（`\u0000-\u001f`）：NTFS 与多数同步盘直接拒绝；
+ * - 结尾的点 / 空格：Windows 会静默把它们吃掉，导致「输入的名字」和「建出来的目录」对不上；
+ * - 纯点号（`.` / `..`）与空串：会指向上级目录或根本建不出来，退回 `project`；
+ * - Windows 保留设备名（CON / PRN / AUX / NUL / COM1-9 / LPT1-9）：加前缀 `_` 避开。
+ */
+function sanitizeSegment(name: string): string {
+  const cleaned = name
+    .replace(/[\u0000-\u001f]/g, '_')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    // Windows 不允许以点或空格结尾（`name.` 会被吃成 `name`）
+    .replace(/[. ]+$/g, '')
+    .trim()
+  if (cleaned.length === 0) return ''
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(cleaned)) return `_${cleaned}`
+  return cleaned
+}
+
+/** 工程文件名（不含扩展名） */
 function safeFileName(name: string): string {
-  return name.replace(/[\\/:*?"<>|]/g, '_').trim()
+  return sanitizeSegment(name) || 'project'
+}
+
+/** 文件夹名（「创建文件夹」用的子目录名）；与文件名同一套清理规则，导出的路径预览也用它 */
+export function safeFolderName(name: string): string {
+  return sanitizeSegment(name) || 'project'
+}
+
+/**
+ * 工程文件最终落在哪儿：
+ * - `createFolder = true`：`<dir>/<文件夹名>/<文件名>.hao2dproj`（父目录由主进程写文件时递归创建）；
+ * - 否则：`<dir>/<文件名>.hao2dproj`。
+ *
+ * 弹窗里的路径预览与真正落盘共用这一份规则，避免「看的是一个地方、写的是另一个地方」。
+ */
+export function projectPathIn(dir: string, name: string, createFolder: boolean): string {
+  const file = `${safeFileName(name)}.${PROJECT_EXTENSION}`
+  return createFolder ? joinPath(joinPath(dir, safeFolderName(name)), file) : joinPath(dir, file)
 }
 
 /**
  * 新建项目（「新建项目」弹窗确认后调用）：重置工程 → 记住项目名与保存位置 → **立刻写出**工程文件。
  *
+ * `createFolder = true` 时先落进 `<dir>/<文件夹名>/`（目录随写文件一并递归创建）；
+ * 默认 false 保持 AI 命令 `createProject` 与老调用点「直接写在 dir 下」的行为不变。
  * 新项目的图片池是空的：图片留给后面的「导入图片 / 导入 Spine / 导入 DragonBones」。
  */
-export async function createProjectAt(name: string, dir: string, frameRate?: number): Promise<IoResult> {
+export async function createProjectAt(
+  name: string,
+  dir: string,
+  frameRate?: number,
+  createFolder = false
+): Promise<IoResult> {
   const platform = getPlatform()
   const trimmed = name.trim()
   if (trimmed.length === 0) return fail(t('项目名不能为空'))
   if (!dir) return fail(t('请先选择保存位置'))
-  const path = joinPath(dir, `${safeFileName(trimmed)}.${PROJECT_EXTENSION}`)
+  const path = projectPathIn(dir, trimmed, createFolder)
 
   // 新项目的图片池是空的：先把上个项目占着的图片 / 图集内存放掉，再换文档
   releaseDocumentAssets()

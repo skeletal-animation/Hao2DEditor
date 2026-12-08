@@ -364,6 +364,22 @@ describe('新建项目（弹窗确认后）', () => {
     expect(result.ok).toBe(true)
     expect(useProjectStore.getState().projectPath).toBe('/proj/a_b_c.hao2dproj')
   })
+
+  it('勾选「创建文件夹」：工程写在以项目名命名的子目录里', async () => {
+    const result = await createProjectAt('dragon', '/proj', 30, true)
+    expect(result.ok).toBe(true)
+    expect(useProjectStore.getState().projectPath).toBe('/proj/dragon/dragon.hao2dproj')
+    expect(env.files.has('/proj/dragon/dragon.hao2dproj')).toBe(true)
+  })
+
+  it('文件夹名会清掉非法字符与结尾的点 / 空格，并避开 Windows 保留名', async () => {
+    const result = await createProjectAt('a/b:c.', '/proj', 30, true)
+    expect(result.ok).toBe(true)
+    expect(useProjectStore.getState().projectPath).toBe('/proj/a_b_c/a_b_c.hao2dproj')
+
+    expect((await createProjectAt('con', '/proj', 30, true)).ok).toBe(true)
+    expect(useProjectStore.getState().projectPath).toBe('/proj/_con/_con.hao2dproj')
+  })
 })
 
 describe('项目名（导出目录 / 图集名 / 图集页名都跟它走）', () => {

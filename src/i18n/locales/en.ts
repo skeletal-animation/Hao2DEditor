@@ -350,12 +350,20 @@ export const en: Record<string, string> = {
   '导入': 'Import',
 
   // ── 新建项目弹窗 ────────────────────────────────────────────────────
-  '选择项目的保存位置（会在里面建一个 <项目名>.hao2dproj）':
-    'Choose where to save the project (a <project name>.hao2dproj will be created inside)',
+  '选择项目的保存位置（勾选「创建文件夹」时会再建一个以项目名命名的子目录）':
+    'Choose where to save the project (with "Create folder" checked, a subfolder named after the project is created too)',
   '项目名': 'Project name',
   '必填，不能含空格或 / \\ : * ? " < > |，例如 dragon_01 或 龙_01':
     'Required; no spaces or / \ : * ? " < > |, e.g. dragon_01',
   '保存位置': 'Location',
+  '创建文件夹': 'Create folder',
+  '在保存位置下建一个以项目名命名的文件夹，工程文件与 images/ 都放在里面（文件夹名里的非法字符会自动替换）':
+    'Creates a folder named after the project inside the location; the project file and images/ go inside it (illegal characters in the folder name are replaced automatically)',
+  '文件夹名（特殊字符已替换）：{0}': 'Folder name (special characters replaced): {0}',
+  '工程文件与 images/ 会收进这个新文件夹，整个目录可以直接搬走 / 打包。':
+    'The project file and images/ will be placed in this new folder, so the whole folder can be moved or archived.',
+  '工程文件直接写在保存位置下，不额外建文件夹。':
+    'The project file is written directly in the location, without an extra folder.',
   '尚未选择': 'Not chosen yet',
   '尚未选择（点右侧按钮选一个目录）': 'Not chosen yet (click the button on the right to pick a folder)',
   '选择…': 'Choose…',
